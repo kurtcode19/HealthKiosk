@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Citizen Records — BHW</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/bhw-style.css">
+</head>
+<body data-page="citizenView">
+  <nav class="hk" aria-label="Main menu">
+    <b>🏥 BHW Dashboard</b>
+    <a href="/bhw/dashboard.html">Dashboard</a>
+    <a href="/bhw/search.html">Citizen Search</a>
+    <a href="/bhw/audit-trail.html">Audit Trail</a>
+    <a href="/bhw/reports.html">Reports</a>
+    <a href="#" id="logoutLink">Logout</a>
+    <span class="who" id="who"></span>
+  </nav>
+
+  <div class="banner">⚠️ This access is logged in the audit trail.</div>
+  <h1 id="cName" style="margin-bottom:4px">Viewing…</h1>
+  <div class="spin hidden" id="loading" role="status" aria-label="Loading citizen records"></div>
+  <div id="mainx">
+
+    <section class="card">
+      <div class="layout-side">
+        <div>
+          <h3>Profile</h3>
+          <p><b>Name:</b> <span id="pName">–</span> · <b>Age:</b> <span id="pAge">–</span>
+             · <b>Gender:</b> <span id="pGender">–</span><br>
+             <b>Consent:</b> <span id="pConsent">–</span></p>
+          <a class="page-btn" href="/bhw/search.html">← Back to search</a>
+        </div>
+        <div class="card" style="margin:0">
+          <h3>Latest vitals</h3>
+          <div id="summary"><p class="muted">–</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Trends</h3>
+      <div class="grid cols2">
+        <div class="chart-box"><h4>Weight</h4><div class="chart-wrap"><canvas id="cWeight"></canvas></div></div>
+        <div class="chart-box"><h4>BMI</h4><div class="chart-wrap"><canvas id="cBmi"></canvas></div></div>
+        <div class="chart-box"><h4>Blood pressure</h4><div class="chart-wrap"><canvas id="cBp"></canvas></div></div>
+        <div class="chart-box"><h4>Temperature</h4><div class="chart-wrap"><canvas id="cTemp"></canvas></div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Full health history</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Date &amp; time</th><th>Weight (kg)</th><th>Height (cm)</th><th>BMI</th>
+            <th>Temp (°C)</th><th>Pulse</th><th>SpO₂ (%)</th><th>BP</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Notes (private to BHWs)</h3>
+      <label for="noteBox">Add a note</label>
+      <textarea id="noteBox" maxlength="1000" placeholder="e.g. advised follow-up in RHU next week"></textarea>
+      <p class="err" id="err" role="alert"></p>
+      <button class="btn" id="noteBtn" type="button">Save note</button>
+      <ul class="notes" id="notes" style="margin-top:14px"><li class="note">Loading…</li></ul>
+    </section>
+
+    <section class="card">
+      <h3>Refer to RHU</h3>
+      <p class="note">Logs a referral action in the audit trail (append-only).</p>
+      <label for="referNote">Reason (optional)</label>
+      <input id="referNote" placeholder="e.g. persistent high BP readings">
+      <button class="btn green" id="referBtn" type="button" style="margin-top:10px">Refer to RHU</button>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/bhw.js"></script>
+</body>
+</html>

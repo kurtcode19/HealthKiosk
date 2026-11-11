@@ -1,0 +1,23 @@
+body {
+    font-family: system-ui, sans-serif;
+    margin: 0;
+    background: #f1f5f9;
+    color: #1e293b;
+}
+header { background: #0f766e; color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+header h1 { margin: 0; font-size: 1.2rem; }
+main { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+.card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.hidden { display: none; }
+input { display: block; width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; box-sizing: border-box; }
+button { background: #0f766e; color: #fff; border: 0; border-radius: 8px; padding: 12px 20px; font-size: 1rem; cursor: pointer; min-height: 44px; }
+button.muted { background: #64748b; }
+.cards { display: flex; flex-wrap: wrap; gap: 12px; }
+.stat, .citizen { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; flex: 1; min-width: 160px; }
+.stat div { font-size: 1.6rem; font-weight: 700; color: #0f766e; }
+.stat small { color: #64748b; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; }
+th, td { padding: 10px; text-align: left; border-bottom: 1px solid #e2e8f0; font-size: .9rem; }
+th { background: #0f766e; color: #fff; }
+@media (max-width: 720px) { .charts { grid-template-columns: 1fr; } }

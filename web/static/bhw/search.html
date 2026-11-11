@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Citizen Search — BHW</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/bhw-style.css">
+</head>
+<body data-page="search">
+  <nav class="hk" aria-label="Main menu">
+    <b>🏥 BHW Dashboard</b>
+    <a href="/bhw/dashboard.html">Dashboard</a>
+    <a href="/bhw/search.html" aria-current="page">Citizen Search</a>
+    <a href="/bhw/audit-trail.html">Audit Trail</a>
+    <a href="/bhw/reports.html">Reports</a>
+    <a href="#" id="logoutLink">Logout</a>
+    <span class="who" id="who"></span>
+  </nav>
+
+  <h1>Find a citizen</h1>
+  <section class="card">
+    <label for="q">Search by name or username</label>
+    <input id="q" placeholder="Type a name, e.g. Juan…" autocomplete="off">
+  </section>
+  <div class="spin hidden" id="loading" role="status" aria-label="Searching"></div>
+
+  <section class="card">
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Name</th><th>Age</th><th>Gender</th><th>Last measurement</th><th>Consent status</th><th>Action</th></tr></thead>
+        <tbody id="tbody"><tr><td colspan="6" class="empty">Loading citizens…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="note" style="margin-top:10px">🔒 A citizen who has not granted consent keeps their records
+      private. They can allow access on the kiosk or in the Citizen Portal.</p>
+  </section>
+
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/bhw.js"></script>
+</body>
+</html>

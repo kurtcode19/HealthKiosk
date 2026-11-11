@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Health History — Barangay Health Portal</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body data-page="history">
+  <nav class="hk" aria-label="Main menu">
+    <b>🩺 My Health</b>
+    <a href="/citizen/dashboard.html">Dashboard</a>
+    <a href="/citizen/history.html" aria-current="page">History</a>
+    <a href="/citizen/consent.html">Consent</a>
+    <a href="/citizen/profile.html">Profile</a>
+    <a href="#" id="logoutLink">Logout</a>
+    <span class="who" id="who"></span>
+  </nav>
+
+  <h1>My health history</h1>
+  <div class="spin hidden" id="loading" role="status" aria-label="Loading history"></div>
+
+  <section class="card hidden" id="charts">
+    <div class="grid cols-2">
+      <div class="chart-box">
+        <h3>Weight <select class="range" id="rWeight" aria-label="Weight chart range"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="all" selected>All time</option></select></h3>
+        <div class="chart-wrap"><canvas id="cWeight"></canvas></div>
+      </div>
+      <div class="chart-box">
+        <h3>BMI <select class="range" id="rBmi" aria-label="BMI chart range"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="all" selected>All time</option></select></h3>
+        <div class="chart-wrap"><canvas id="cBmi"></canvas></div>
+      </div>
+      <div class="chart-box">
+        <h3>Blood pressure <select class="range" id="rBp" aria-label="Blood pressure chart range"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="all" selected>All time</option></select></h3>
+        <div class="chart-wrap"><canvas id="cBp"></canvas></div>
+      </div>
+      <div class="chart-box">
+        <h3>Temperature <select class="range" id="rTemp" aria-label="Temperature chart range"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="all" selected>All time</option></select></h3>
+        <div class="chart-wrap"><canvas id="cTemp"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Readings</h2>
+    <div class="row">
+      <div><label for="fromDate">From</label><input type="date" id="fromDate"></div>
+      <div><label for="toDate">To</label><input type="date" id="toDate"></div>
+      <div style="align-self:flex-end;max-width:160px">
+        <button class="page-btn" id="filterBtn" type="button">Filter</button>
+        <button class="page-btn" id="csvBtn" type="button">Export CSV</button>
+      </div>
+    </div>
+    <p class="muted" id="count" style="margin:8px 0"></p>
+    <div class="tablewrap">
+      <table id="dataTable">
+        <thead>
+          <tr>
+            <th data-sort="timestamp">Date &amp; time</th>
+            <th data-sort="weight">Weight (kg)</th>
+            <th data-sort="height">Height (cm)</th>
+            <th data-sort="bmi">BMI</th>
+            <th data-sort="temperature">Temp (°C)</th>
+            <th data-sort="pulse_rate">Pulse</th>
+            <th data-sort="spo2">SpO₂ (%)</th>
+            <th data-sort="systolic_bp">BP (sys/dia)</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <p class="empty hidden" id="empty">You haven't taken any measurements yet. Visit the kiosk to get started!</p>
+    <p id="pager" style="text-align:center;margin:12px 0"></p>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/citizen.js"></script>
+</body>
+</html>

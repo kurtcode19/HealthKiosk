@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Community Dashboard — BHW</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/bhw-style.css">
+</head>
+<body data-page="dashboard">
+  <nav class="hk" aria-label="Main menu">
+    <b>🏥 BHW Dashboard</b>
+    <a href="/bhw/dashboard.html" aria-current="page">Dashboard</a>
+    <a href="/bhw/search.html">Citizen Search</a>
+    <a href="/bhw/audit-trail.html">Audit Trail</a>
+    <a href="/bhw/reports.html">Reports</a>
+    <a href="#" id="logoutLink">Logout</a>
+    <span class="who" id="who"></span>
+  </nav>
+
+  <header class="layout" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <h1 style="margin-right:auto">Community health overview</h1>
+    <div class="chips" id="range" aria-label="Date range filter">
+      <button class="range-chip" data-days="7" type="button">Last 7 days</button>
+      <button class="range-chip active" data-days="30" type="button">Last 30 days</button>
+      <button class="range-chip" data-days="90" type="button">Last 90 days</button>
+      <button class="range-chip" data-days="all" type="button">All time (trend)</button>
+    </div>
+  </header>
+  <p class="note">All figures here are aggregated and anonymized — no individual names are shown.</p>
+  <div class="spin hidden" id="loading" role="status" aria-label="Loading community statistics"></div>
+
+  <section class="kpi">
+    <div><strong id="gTotal">–</strong><small>Total measurements</small></div>
+    <div><strong id="gUsers">–</strong><small>Registered users</small></div>
+    <div><strong id="gConsent">–</strong><small>Consent grants</small></div>
+    <div><strong id="gGuest">–</strong><small>Guest (Anonymous)</small></div>
+    <div class="alert"><strong id="gAlerts">–</strong><small>Alerts need follow-up</small></div>
+  </section>
+
+  <div class="grid pages" style="margin-top:14px">
+    <div class="chart-box"><h3>BMI distribution</h3><div class="chart-wrap"><canvas id="cBmi"></canvas></div></div>
+    <div class="chart-box"><h3>Blood pressure distribution</h3><div class="chart-wrap"><canvas id="cBp"></canvas></div></div>
+    <div class="chart-box"><h3>Fever readings trend</h3><div class="chart-wrap"><canvas id="cFever"></canvas></div></div>
+    <div class="chart-box"><h3>SpO₂ distribution</h3><div class="chart-wrap"><canvas id="cSpo2"></canvas></div></div>
+  </div>
+
+  <section class="card" style="margin-top:14px">
+    <h3>Top health concerns</h3>
+    <div id="concerns"><p class="muted">Loading…</p></div>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/bhw.js"></script>
+</body>
+</html>

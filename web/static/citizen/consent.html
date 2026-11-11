@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consent — Barangay Health Portal</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body data-page="consent">
+  <nav class="hk" aria-label="Main menu">
+    <b>🩺 My Health</b>
+    <a href="/citizen/dashboard.html">Dashboard</a>
+    <a href="/citizen/history.html">History</a>
+    <a href="/citizen/consent.html" aria-current="page">Consent</a>
+    <a href="/citizen/profile.html">Profile</a>
+    <a href="#" id="logoutLink">Logout</a>
+    <span class="who" id="who"></span>
+  </nav>
+
+  <h1>Sharing my health records</h1>
+  <div class="spin hidden" id="loading" role="status" aria-label="Loading consent settings"></div>
+
+  <section class="card">
+    <h2>Who can see my records?</h2>
+    <p id="state" style="font-size:17px"></p>
+    <label class="switch" style="margin-top:6px">
+      <input type="checkbox" id="toggle" role="switch" aria-label="Allow barangay health workers to view my records">
+      <span class="slider"></span>
+    </label>
+    <p><b>Allow Barangay Health Workers to view my health records.</b></p>
+    <p>When you allow access, authorized BHWs can view your individual health records to monitor
+       your health and provide follow-up care. You can change this setting at any time.
+       Every time a BHW opens your records, the visit is logged in an audit trail.</p>
+
+    <div class="confirm hidden" id="confirm">
+      <b>Are you sure?</b>
+      <p>This will be recorded in your consent history.</p>
+      <div class="row">
+        <button class="btn green" id="confirmYes" type="button">Yes, change it</button>
+        <button class="page-btn" id="confirmNo" type="button">Cancel</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Consent history</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Date &amp; time</th><th>Action</th><th>IP address</th></tr></thead>
+        <tbody id="tbody"><tr><td colspan="3" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="muted" style="margin-top:10px">All consent changes are recorded for your protection.</p>
+  </section>
+
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/citizen.js"></script>
+</body>
+</html>

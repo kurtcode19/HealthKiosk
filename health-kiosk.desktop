@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Health Kiosk
+Comment=Barangay health screening kiosk
+Exec=/home/pi/kiosk_project/run.sh
+Path=/home/pi/kiosk_project
+Terminal=false
+Categories=Utility;

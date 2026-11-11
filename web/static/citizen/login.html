@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login — Barangay Health Portal</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body data-page="login">
+  <main class="login-wrap">
+    <div class="card">
+      <img class="login-logo" src="/assets/logo.svg" alt="Barangay health kiosk logo">
+      <h1 style="text-align:center">Welcome back</h1>
+      <p class="muted" style="text-align:center">Check your health records from the kiosk</p>
+
+      <form id="loginForm" novalidate>
+        <label for="username">Username</label>
+        <input id="username" autocomplete="username" placeholder="Your username">
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Your password">
+        <label style="display:flex;gap:8px;align-items:center;margin-top:12px">
+          <input type="checkbox" id="remember" style="width:auto;min-height:0">
+          Remember me on this device
+        </label>
+        <p class="err" id="err" role="alert"></p>
+        <button class="btn full" id="loginBtn" type="submit">Login</button>
+      </form>
+
+      <p style="text-align:center;margin-top:14px">
+        New user? Register at the kiosk.<br>
+        <a href="/bhw/login.html" class="muted">Barangay Health Worker? Log in here</a>
+      </p>
+    </div>
+  </main>
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/citizen.js"></script>
+</body>
+</html>

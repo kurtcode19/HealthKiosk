@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit Trail — BHW</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/bhw-style.css">
+</head>
+<body data-page="auditTrail">
+  <nav class="hk" aria-label="Main menu">
+    <b>🏥 BHW Dashboard</b>
+    <a href="/bhw/dashboard.html">Dashboard</a>
+    <a href="/bhw/search.html">Citizen Search</a>
+    <a href="/bhw/audit-trail.html" aria-current="page">Audit Trail</a>
+    <a href="/bhw/reports.html">Reports</a>
+    <a href="#" id="logoutLink">Logout</a>
+    <span class="who" id="who"></span>
+  </nav>
+
+  <h1>Access audit trail</h1>
+  <p class="note">Append-only record of who viewed which citizen's health data and when
+     (RA 10173 compliance). There is no edit or delete.</p>
+
+  <section class="card">
+    <div class="row">
+      <div><label for="from">From</label><input type="date" id="from"></div>
+      <div><label for="to">To</label><input type="date" id="to"></div>
+      <div><label for="bhw">BHW name</label><input id="bhw" placeholder="e.g. Maria BHW"></div>
+      <div style="align-self:flex-end">
+        <button class="page-btn" id="filterBtn" type="button">Filter</button>
+        <button class="page-btn" id="csvBtn" type="button">Export CSV</button>
+      </div>
+    </div>
+  </section>
+  <div class="spin hidden" id="loading" role="status" aria-label="Loading audit trail"></div>
+
+  <section class="card">
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Timestamp</th><th>BHW</th><th>Citizen accessed</th><th>Action</th><th>IP address</th></tr></thead>
+        <tbody id="tbody"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/bhw.js"></script>
+</body>
+</html>

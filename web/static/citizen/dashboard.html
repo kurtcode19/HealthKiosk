@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard — Barangay Health Portal</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body data-page="dashboard">
+  <nav class="hk" aria-label="Main menu">
+    <b>🩺 My Health</b>
+    <a href="/citizen/dashboard.html" aria-current="page">Dashboard</a>
+    <a href="/citizen/history.html">History</a>
+    <a href="/citizen/consent.html">Consent</a>
+    <a href="/citizen/profile.html">Profile</a>
+    <a href="#" id="logoutLink">Logout</a>
+    <span class="who" id="who"></span>
+  </nav>
+
+  <h1 id="hello">Hello!</h1>
+
+  <div class="grid cols3">
+    <section class="card">
+      <h2>My profile</h2>
+      <p><b>Name:</b> <span id="pName">–</span><br>
+         <b>Age:</b> <span id="pAge">–</span><br>
+         <b>Gender:</b> <span id="pGender">–</span><br>
+         <b>Member since:</b> <span id="pSince">–</span></p>
+      <p class="muted">Update this info on the
+        <a href="/citizen/profile.html">Profile page</a>.</p>
+    </section>
+
+    <section class="card">
+      <h2>Recent measurements</h2>
+      <div class="spin" id="loading" role="status" aria-label="Loading your readings"></div>
+      <div class="tablewrap" style="min-width:0">
+        <div id="recent"></div>
+      </div>
+      <h3 style="margin-top:14px">How am I doing?</h3>
+      <div id="summary"><p class="muted">Loading…</p></div>
+      <p>
+        <a class="btn" href="/citizen/history.html">View Full History</a>
+        <a class="page-btn" href="/citizen/consent.html">Manage Consent</a>
+        <a class="page-btn" href="/citizen/profile.html">Update Profile</a>
+      </p>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/citizen.js"></script>
+</body>
+</html>

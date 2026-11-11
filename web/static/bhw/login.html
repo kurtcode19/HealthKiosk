@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BHW Login — Health Kiosk</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/bhw-style.css">
+</head>
+<body data-page="login">
+  <main class="login-wrap">
+    <div class="card">
+      <img class="login-logo" src="/assets/logo.svg" alt="Barangay health kiosk logo">
+      <h1 style="text-align:center">BHW Dashboard</h1>
+      <p class="muted" style="text-align:center">Barangay Health Worker / Admin access</p>
+
+      <form id="loginForm" novalidate>
+        <label for="username">Username</label>
+        <input id="username" autocomplete="username" placeholder="Username">
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+        <p class="err" id="err" role="alert"></p>
+        <button class="btn full" type="submit">Login</button>
+      </form>
+      <p class="muted" style="text-align:center;margin-top:12px">Citizen? Use the
+        <a href="/citizen/login.html">Citizen Portal</a>.</p>
+    </div>
+  </main>
+  <script src="/js/auth.js"></script>
+  <script src="/js/demo-data.js"></script>
+  <script src="/js/bhw.js"></script>
+</body>
+</html>

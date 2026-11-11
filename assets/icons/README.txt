@@ -1,0 +1,1 @@
+Touchscreen UI icons (back, refresh, settings, save). Place PNG/SVG files here.
