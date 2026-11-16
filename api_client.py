@@ -34,6 +34,19 @@ class APIClient:
             pass
         return False
 
+    def fetch_user(self, username):
+        """Fetch citizen user record from the cloud API via kiosk API key. Returns dict or None."""
+        try:
+            resp = requests.get(f'{self.base_url}/api/kiosk/user/{username}',
+                                headers=self._headers(), timeout=self.timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get('user'):
+                    return data['user']
+        except requests.RequestException:
+            pass
+        return None
+
     def upload_health_data(self, data):
         """Push one health log from the kiosk. Returns True on success."""
         try:

@@ -64,6 +64,38 @@ DIA_MIN, DIA_MAX = 40, 150
 PUL_MIN, PUL_MAX = 30, 220
 API_TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "30.0"))
 
+_cooldown_until = 0.0
+
+
+def gemini_cooldown_remaining() -> float:
+    """Return remaining seconds in active quota cooldown, or 0.0 if ready."""
+    return max(0.0, _cooldown_until - time.monotonic())
+
+
+def reset_gemini_cooldown() -> None:
+    """Reset cooldown immediately (for tests or manual retry)."""
+    global _cooldown_until
+    _cooldown_until = 0.0
+
+
+def _is_quota_error(exc: Exception) -> bool:
+    """Detect 429 / RESOURCE_EXHAUSTED / quota exhaustion errors."""
+    c_name = exc.__class__.__name__
+    if c_name in ("ResourceExhausted", "TooManyRequests"):
+        return True
+    msg = str(exc).lower()
+    return "429" in msg or "resource_exhausted" in msg or "quota" in msg or "rate_limit" in msg
+
+
+def _quota_cooldown(err_msg: str) -> float:
+    """Compute backoff seconds: dynamic retry-after if provided, else configured default."""
+    m = re.search(r"retry(?:_delay)?\D*(\d+(?:\.\d+)?)\s*s", err_msg, re.IGNORECASE)
+    if m:
+        return float(m.group(1)) + 1.0
+    if re.search(r"per\s*day|PerDay", err_msg, re.IGNORECASE):
+        return float(os.getenv("GEMINI_DAILY_COOLDOWN_SECONDS", "3600.0"))
+    return float(os.getenv("GEMINI_QUOTA_COOLDOWN_SECONDS", "60.0"))
+
 
 def optimize_image(
     image_input: Any,
@@ -262,7 +294,16 @@ def extract_bp(image_input: Any, api_key: Optional[str] = None) -> Dict[str, Any
             "reason": "GEMINI_API_KEY is not set in environment or .env file",
         }
 
-    # 3. Configure Gemini API
+    # 3. Check quota cooldown
+    cooldown_rem = gemini_cooldown_remaining()
+    if cooldown_rem > 0:
+        return {
+            "status": "failed",
+            "quota": True,
+            "reason": f"Gemini quota cooldown active ({cooldown_rem:.0f}s remaining)",
+        }
+
+    # 4. Configure Gemini API
     try:
         import google.generativeai as genai
     except ImportError:
@@ -271,7 +312,7 @@ def extract_bp(image_input: Any, api_key: Optional[str] = None) -> Dict[str, Any
             "reason": "google-generativeai SDK is not installed. Run: pip install google-generativeai",
         }
 
-    # 4. Call model with timeout
+    # 5. Call model with timeout
     try:
         genai.configure(api_key=key)
         generation_config = {
@@ -298,6 +339,15 @@ def extract_bp(image_input: Any, api_key: Optional[str] = None) -> Dict[str, Any
         raw_text = response.text or ""
     except Exception as exc:
         err_msg = str(exc)
+        if _is_quota_error(exc):
+            backoff = _quota_cooldown(err_msg)
+            global _cooldown_until
+            _cooldown_until = time.monotonic() + backoff
+            return {
+                "status": "failed",
+                "quota": True,
+                "reason": f"Gemini quota exceeded ({backoff:.0f}s cooldown): {err_msg[:160]}",
+            }
         if "timeout" in err_msg.lower() or "deadline" in err_msg.lower():
             return {"status": "failed", "reason": f"API request timed out ({API_TIMEOUT_SECONDS}s limit)"}
         return {"status": "failed", "reason": f"Gemini API request failed: {err_msg}"}

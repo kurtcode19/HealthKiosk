@@ -63,5 +63,13 @@ db.clear_validation_trials('weight')
 assert db.get_validation_trials('weight') == []
 assert len(db.get_validation_trials('temperature')) == 1
 
+# Research trials: multi-metric, subject IDs, persistent
+assert db.get_next_subject_id() == 'SUBJ-001'
+db.save_research_trial('SUBJ-001', 'Weight', 70.2, 70.0, notes='Seca scale')
+db.save_research_trial('SUBJ-001', 'Systolic BP', 122, 120, notes='Manual cuff')
+assert db.get_next_subject_id() == 'SUBJ-002'
+rt = db.get_research_trials('SUBJ-001')
+assert len(rt) == 2
+
 os.remove(DB)
 print('test_database OK')

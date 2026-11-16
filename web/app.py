@@ -178,6 +178,11 @@ def register():
                     gender=body['gender'], role='citizen')
         db.add(user)
         db.commit()
+        if body.get('consent_granted'):
+            db.add(ConsentAudit(user_id=user.id, consent_granted=1,
+                                ip_address=request.remote_addr,
+                                user_agent=request.user_agent.string if request.user_agent else None))
+            db.commit()
         return jsonify({'ok': True}), 201
     finally:
         db.close()
@@ -390,6 +395,28 @@ def kiosk_provision_user():
     log_id = user.id
     db.close()
     return jsonify({'ok': True, 'existed': False, 'id': log_id}), 201
+
+@app.route('/api/kiosk/user/<username>', methods=['GET'])
+def kiosk_get_user(username):
+    """Kiosk queries citizen credentials and profile so web-registered accounts can log in."""
+    if request.headers.get('X-API-Key') != KIOSK_API_KEY:
+        return jsonify(error='bad api key'), 401
+    db = SessionLocal()
+    user = db.query(User).filter_by(username=username).first()
+    if not user:
+        db.close()
+        return jsonify(error='user not found'), 404
+    user_data = {
+        'id': user.id,
+        'username': user.username,
+        'password_hash': user.password_hash,
+        'full_name': user.full_name,
+        'birthdate': user.birthdate,
+        'gender': user.gender,
+        'role': user.role,
+    }
+    db.close()
+    return jsonify({'ok': True, 'user': user_data})
 
 @app.route('/api/kiosk/health-data', methods=['POST'])
 def kiosk_upload():

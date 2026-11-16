@@ -151,6 +151,9 @@ _T = {
     "Reading...": ("Nagbabasa...", "Nagbasa..."),
     "No finger": ("Walang daliri", "Walay tudlo"),
     "Weak signal": ("Mahinang signal", "Huyang nga signal"),
+    "Place your finger fully into the hole":
+        ("Ilagay nang buo ang daliri sa butas",
+         "Ibutang sa tibuok ang tudlo sa lungag"),
     "Place your finger fully into the clip":
         ("Ilagay nang buo ang daliri sa clip",
          "Ibutang sa tibuok ang tudlo sa clip"),
@@ -167,6 +170,9 @@ _T = {
         ("Hindi reference-calibrated ang SpO2; sinusuri lang nito ang signal.",
          "Dili reference-calibrated ang SpO2; gisusi lang niini ang signal."),
     "Temp (IR)": ("Temp (IR)", "Temp (IR)"),
+    "Put your finger fully into the hole, palm down, and stay still":
+        ("Ilagay ang daliri nang buo sa butas, nakababa ang palad, at huwag gumalaw",
+         "Ibutang ang tudlo sa tibuok lungag, nakapaubos ang palad, ug ayaw paglihok"),
     "Put your finger fully into the clip, palm down, and stay still":
         ("Ilagay ang daliri nang buo sa clip, nakababa ang palad, at huwag gumalaw",
          "Ibutang ang tudlo sa tibuok clip, nakapaubos ang palad, ug ayaw paglihok"),
@@ -179,9 +185,12 @@ _T = {
     "Cuff on your arm, monitor screen facing the camera. Tap Start BP and hold still":
         ("Cuff sa braso, screen ng monitor nakaharap sa camera. Pindutin ang Start BP at huwag gumalaw",
          "Cuff sa bukton, screen sa monitor nag-atubang sa camera. Pindota ang Start BP ug ayaw paglihok"),
+    "Push your fingertip fully into the hole and keep still":
+        ("Isuot nang buo ang daliri sa butas at huwag gumalaw",
+         "Isulod sa tibuok ang tudlo sa lungag ug ayaw paglihok"),
     "Push your fingertip fully into the clip and keep still":
         ("Isuot nang buo ang daliri sa clip at huwag gumalaw",
-         "Iitsa ang tudlo sa clip ug ayaw paglihok"),
+         "Isulod sa tibuok ang tudlo sa clip ug ayaw paglihok"),
     "Look straight at the camera, take off hats and glasses":
         ("Tumingin nang diretso sa camera, magtanggal ng sumbrero at salamin",
          "Tan-aw deretso sa camera, kuhaa ang kalo ug salamin"),
@@ -215,7 +224,17 @@ _T = {
     "Cuff on in {} s...": ("Isuot ang cuff sa {} s...", "Isul-ob ang cuff sa {} s..."),
     "Start now": ("Simulan na", "Sugdi na"),
 
-    # ----------------------------------------------------------- results
+    # ------------------------------------------------------------ data gathering
+    "Data Gathering": ("Pangangalap ng Datos", "Pangolekta og Datos"),
+    "Enter PIN for Data Gathering": ("Ilagay ang PIN para sa Pangangalap ng Datos", "Isulat ang PIN alang sa Pangolekta og Datos"),
+    "Data Gathering & Reference Comparison": ("Pangangalap ng Datos at Paghahambing", "Pangolekta og Datos ug Pagtandi"),
+    "Subject ID:": ("Subject ID:", "Subject ID:"),
+    "Reference Input": ("Reference Input", "Reference Input"),
+    "Kiosk Reading": ("Kiosk Reading", "Kiosk Reading"),
+    "Save Trial & Next Subject": ("I-save ang Trial at Susunod", "I-save ang Trial ug Sunod"),
+    "Export CSV": ("I-export ang CSV", "I-export ang CSV"),
+
+    # ------------------------------------------------------------ results
     "Your Results": ("Iyong Resulta", "Imong Resulta"),
     "Guest": ("Bisita", "Bisita"),
     "Age": ("Edad", "Edad"),
@@ -311,6 +330,16 @@ _T = {
     "Calibrate": ("I-calibrate", "I-calibrate"),
     "Check sensors": ("Suriin ang sensors", "Susiha ang sensors"),
     "Sensor status": ("Status ng sensor", "Status sa sensor"),
+    "Test Signal Jitter & Jumps":
+        ("Subukan ang Jitter at Pagtalon ng Signal",
+         "Sulayi ang Jitter ug Paglukso sa Signal"),
+    "Auditing sensor signal stability...":
+        ("Sinusuri ang katatagan ng signal ng sensor...",
+         "Gisusi ang kalig-on sa signal sa sensor..."),
+    "Signal Stability & Jitter":
+        ("Katatagan ng Signal at Jitter",
+         "Kalig-on sa Signal ug Jitter"),
+    "Re-check": ("Suriin muli", "Susiha pag-usab"),
     "Check camera": ("Suriin ang camera", "Susiha ang camera"),
     "Camera alignment": ("Alignment ng camera", "Alignment sa camera"),
     "All three rows should be boxed. The numbers are a preview, not a reading.":
@@ -533,6 +562,22 @@ _T = {
          "Duha ka distansya sa tape + tulin sa tingog"),
     "Two reference temperatures":
         ("Dalawang reference na temperatura", "Duha ka reference nga temperatura"),
+    "1-point offset or 2-point fit":
+        ("1-point offset o 2-point fit", "1-point offset o 2-point fit"),
+    "1-Point": ("1-Point", "1-Point"),
+    "2-Point": ("2-Point", "2-Point"),
+    "1-Point (Offset)": ("1-Point (Offset)", "1-Point (Offset)"),
+    "2-Point (Gain + Offset)": ("2-Point (Gain + Offset)", "2-Point (Gain + Offset)"),
+    "Calibrate Temp": ("I-calibrate ang Temp", "I-calibrate ang Temp"),
+    "Nothing to save — measure at least one metric first.":
+        ("Walang mai-save — magsukat muna ng kahit isang metric.",
+         "Walay ma-save — magsukod una og bisan usa ka metric."),
+    "Single reference: trims offset (gain = 1.0)":
+        ("Isang reference: inaayos ang offset (gain = 1.0)",
+         "Usa ka reference: gi-adjust ang offset (gain = 1.0)"),
+    "Two references ≥ 5 °C apart: fits gain + offset":
+        ("Dalawang reference ≥ 5 °C ang agwat: kinakalkula ang gain + offset",
+         "Duha ka reference ≥ 5 °C ang gintang: gina-kalkula ang gain + offset"),
     "Signal check + spot-check SpO2 curve":
         ("Signal check + spot-check na SpO2 curve",
          "Signal check + spot-check nga SpO2 curve"),
@@ -694,15 +739,60 @@ _T = {
     "Weight calibrated. Slope {} counts/kg.":
         ("Na-calibrate ang timbang. Slope {} counts/kg.",
          "Na-calibrate ang timbang. Slope {} counts/kg."),
+    "Weight calibrated. Slope {} counts/kg{}.":
+        ("Na-calibrate ang timbang. Slope {} counts/kg{}.",
+         "Na-calibrate ang timbang. Slope {} counts/kg{}."),
     "Height distance calibrated. Residual {} cm.":
         ("Na-calibrate ang distansya ng taas. Residual {} cm.",
          "Na-calibrate ang distansya sa gitas-on. Residual {} cm."),
     "Temperature calibrated. Gain {}.":
         ("Na-calibrate ang temperatura. Gain {}.",
          "Na-calibrate ang temperatura. Gain {}."),
+    "Temperature calibrated. Gain {}{}.":
+        ("Na-calibrate ang temperatura. Gain {}{}.",
+         "Na-calibrate ang temperatura. Gain {}{}."),
+    "Temperature calibrated (1-point). Offset {:+.2f} °C.":
+        ("Na-calibrate ang temperatura (1-point). Offset {:+.2f} °C.",
+         "Na-calibrate ang temperatura (1-point). Offset {:+.2f} °C."),
+    "Point saved. Tap 'Fit & save' to apply, or switch to 2-Point.":
+        ("Na-save ang point. Pindutin ang 'Fit & save' para i-apply, o lumipat sa 2-Point.",
+         "Na-save ang point. Pindota ang 'Fit & save' aron i-apply, o balhin sa 2-Point."),
+    "Choose 1-Point to calibrate offset against a single reference thermometer, or 2-Point (≥ 5 °C apart) to fit gain and offset.":
+        ("Pumili ng 1-Point para i-calibrate ang offset gamit ang isang reference thermometer, o 2-Point (≥ 5 °C ang layo) para sa gain at offset.",
+         "Pilia ang 1-Point aron i-calibrate ang offset gamit ang usa ka reference thermometer, o 2-Point (≥ 5 °C ang kalayo) para sa gain ug offset."),
     "SpO2 curve saved. Residual {}%.":
         ("Na-save ang SpO2 curve. Residual {}%.",
          "Na-save ang SpO2 curve. Residual {}%."),
+    "SpO2 curve saved. Residual {}%{}.":
+        ("Na-save ang SpO2 curve. Residual {}%{}.",
+         "Na-save ang SpO2 curve. Residual {}%{}."),
+    "🟢 Platform stable! Locking measurement...":
+        ("🟢 Steady na ang timbangan! Sine-save ang sukat...",
+         "🟢 Stable na ang timbangan! Gi-save ang sukod..."),
+    "🟡 Settling (±{:.0f} counts)... keep mass still":
+        ("🟡 Nag-e-settle (±{:.0f} counts)... panatilihing steady",
+         "🟡 Nag-settle (±{:.0f} counts)... pabiling steady"),
+    "Empty platform detected. Place the mass on the scale first.":
+        ("Walang laman ang timbangan. Ilagay muna ang timbang.",
+         "Walay sulod ang timbangan. Ibutang una ang timbang."),
+    "Point saved ({} counts). Put the next mass on the scale.":
+        ("Na-save ang point ({} counts). Ilagay ang susunod na timbang.",
+         "Na-save ang point ({} counts). Ibutang ang sunod nga timbang."),
+    "Notice: Platform is not zeroed. Click 'Zero scale' first.":
+        ("Paunawa: Hindi naka-zero ang timbangan. I-click muna ang 'Zero scale'.",
+         "Pahibalo: Wala na-zero ang timbangan. I-click una ang 'Zero scale'."),
+    "🟢 Stable echo captured! Calculating offset...":
+        ("🟢 Nakuha ang stable na echo! Kinakalkula ang offset...",
+         "🟢 Nakuha ang stable nga echo! Gikalkula ang offset..."),
+    "🟡 Measuring... echo spread ±{:.2f} cm (keep still)":
+        ("🟡 Nagsusukat... echo spread ±{:.2f} cm (huwag gumalaw)",
+         "🟡 Nagsukod... echo spread ±{:.2f} cm (ayaw paglihok)"),
+    "🟢 Stable thermal reading locked!":
+        ("🟢 Naka-lock na ang stable na temperatura!",
+         "🟢 Naka-lock na ang stable nga temperatura!"),
+    "🟡 Reading temp... spread ±{:.2f} °C":
+        ("🟡 Nagbabasa ng temp... spread ±{:.2f} °C",
+         "🟡 Nagbasa og temp... spread ±{:.2f} °C"),
 
     # ---------------------------------------------------------- validation
     "Take a reference reading, then let the kiosk read the same thing. Trials stay on this kiosk and export to CSV.":

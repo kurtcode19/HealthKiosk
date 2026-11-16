@@ -50,6 +50,17 @@ PULSE_REASONS = {
     'saturated': 'Saturated - lower LED current',
     'not connected': 'Not connected',
     'unstable': 'Reading is not stable - keep still',
+    'settling': 'Reading pulse... keep finger still',
+    'uncalibrated': 'Calibrating signal - keep still',
+    'cancelled': 'Cancelled',
+}
+
+# Temperature reasons from read_temperature_stable
+TEMPERATURE_REASONS = {
+    'aim forehead': 'Forehead at sensor, ~5 cm away',
+    'settling': 'Measuring temperature... hold still',
+    'not settled': 'Sensor did not settle - aim again and retry',
+    'not connected': 'Temperature sensor not connected',
     'cancelled': 'Cancelled',
 }
 
@@ -208,13 +219,16 @@ class KioskApp(ctk.CTk):
             self, on_activity=self._activity, on_done=self._kbd_hide,
             on_select=self._kbd_show)
 
-        # Floating exit. Created last so it stacks above main_frame, and
-        # placed rather than packed so it costs no vertical layout space.
-        ctk.CTkButton(self, text=t("✕"), width=48, height=48, corner_radius=24,
-                      fg_color="#e11d48", hover_color="#be123c",
-                      font=ctk.CTkFont(size=20),
-                      command=self.confirm_exit).place(relx=1.0, x=-14, y=14,
-                                                       anchor="ne")
+        # Floating top-right button:
+        # On homepage: red "✕" to exit kiosk (with confirmation).
+        # On all other screens: blue "←" to safely navigate back (avoids accidental exit).
+        self._back_action = None
+        self.top_btn = ctk.CTkButton(
+            self, text="✕", width=48, height=48, corner_radius=24,
+            fg_color="#e11d48", hover_color="#be123c",
+            font=ctk.CTkFont(size=20, weight="bold"),
+            command=self.confirm_exit)
+        self.top_btn.place(relx=1.0, x=-14, y=14, anchor="ne")
 
         # Language switch lives on every screen: same top-right strip as ✕,
         # outside main_frame so a screen change never destroys it.
@@ -287,6 +301,37 @@ class KioskApp(ctk.CTk):
         for widget in self.main_frame.winfo_children():
             widget.destroy()
         self._chrome = []
+        self._update_top_button(is_home=False)
+
+    def _update_top_button(self, is_home=False):
+        """Update top-right button: red ✕ on homepage, blue ← on all other screens."""
+        if not hasattr(self, 'top_btn'):
+            return
+        if is_home:
+            self.top_btn.configure(
+                text="✕",
+                fg_color="#e11d48",
+                hover_color="#be123c",
+                command=self.confirm_exit)
+        else:
+            self.top_btn.configure(
+                text="←",
+                fg_color="#007AFF",
+                hover_color="#0051D5",
+                command=self._nav_back)
+
+    def _nav_back(self):
+        """Safely navigate back to previous screen or welcome screen."""
+        self._kbd_hide()
+        if getattr(self, '_measuring', False):
+            self.cancel_measurement()
+            return
+        if callable(getattr(self, '_back_action', None)):
+            action = self._back_action
+            self._back_action = None
+            action()
+        else:
+            self.show_welcome_screen()
 
     # ----------------------------------------------------------- idle + chrome
 
@@ -491,6 +536,8 @@ class KioskApp(ctk.CTk):
     def show_welcome_screen(self):
         """Welcome / login / register."""
         self.clear_frame()
+        self._back_action = None
+        self._update_top_button(is_home=True)
         self._rerender = self.show_welcome_screen
         self._kbd_hide()
 
@@ -537,6 +584,13 @@ class KioskApp(ctk.CTk):
                       hover_color="gray90", font=ctk.CTkFont(size=18),
                       command=self.open_calibration
                       ).place(relx=0.0, rely=1.0, x=6, y=-6, anchor="sw")
+
+        # Discreet Data Gathering entry for research / reference device comparison
+        ctk.CTkButton(self.main_frame, text="🔬 " + t("Data Gathering"), height=36,
+                      corner_radius=18, fg_color="transparent", text_color=TEXT_MUTED,
+                      hover_color="gray90", font=ctk.CTkFont(size=13),
+                      command=self.open_data_gathering
+                      ).place(relx=1.0, rely=1.0, x=-10, y=-10, anchor="se")
         self._arm_idle()
 
     def start_guest(self):
@@ -595,11 +649,32 @@ class KioskApp(ctk.CTk):
 
         def handle_login():
             error_label.configure(text="")
-            user = self.db_manager.authenticate_user(username_entry.get(), password_entry.get())
+            un = username_entry.get().strip()
+            pw = password_entry.get()
+            user = self.db_manager.authenticate_user(un, pw)
+            if not user:
+                # Online fallback: check if user registered on web portal
+                try:
+                    cloud_user = self.api_client.fetch_user(un)
+                    if cloud_user and cloud_user.get('password_hash'):
+                        import bcrypt
+                        if bcrypt.checkpw(pw.encode('utf-8'), cloud_user['password_hash'].encode('utf-8')):
+                            self.db_manager.import_user(
+                                username=cloud_user['username'],
+                                password_hash=cloud_user['password_hash'],
+                                full_name=cloud_user.get('full_name', un),
+                                birthdate=cloud_user.get('birthdate', '2000-01-01'),
+                                gender=cloud_user.get('gender', 'other'),
+                                role=cloud_user.get('role', 'citizen'),
+                                synced=1
+                            )
+                            user = self.db_manager.authenticate_user(un, pw)
+                except Exception:
+                    pass
+
             if user:
                 self.current_user = user
                 self.current_session_id = self.db_manager.create_session(user['id'])
-                un, pw = username_entry.get().strip(), password_entry.get()
                 threading.Thread(target=lambda: self.api_client.login(un, pw), daemon=True).start()
                 self._trigger_cloud_sync()
                 self.show_assessment_mode_screen()
@@ -1226,9 +1301,9 @@ class KioskApp(ctk.CTk):
         """Card text for one live oximeter evaluation."""
         pulse, spo2, reason = payload
         if reason:
-            muted = reason in ('no finger', 'weak signal', 'cancelled')
+            muted = reason in ('no finger', 'weak signal', 'settling', 'uncalibrated', 'cancelled')
             return (t(PULSE_REASONS.get(reason,
-                                        'Place your finger fully into the clip')),
+                                        'Place your finger fully into the hole')),
                     TEXT_MUTED if muted else DANGER)
         return (f"{format_value(pulse, 'bpm', 0)} · "
                 f"{format_value(spo2, '% SpO2', 0)} - {t('hold still')}",
@@ -1242,6 +1317,19 @@ class KioskApp(ctk.CTk):
                 reason, 'Step on the scale with both feet and stand still')),
                 DANGER)
         return (f"{format_value(kg, 'kg')} - {t('hold still')}", TEXT_MUTED)
+
+    def _live_temperature(self, payload):
+        """Card text for live MLX90614 infrared stability monitoring."""
+        temp, status = payload
+        if status == 'aim forehead':
+            return (t(TEMPERATURE_REASONS.get(status, 'Forehead at sensor, ~5 cm away')), DANGER)
+        if status == 'settling':
+            return (f"{format_value(temp, '°C')} - {t('hold still')}", TEXT_MUTED)
+        if status == 'stable':
+            return (f"{format_value(temp, '°C')} - {t('locked')}", SUCCESS)
+        if temp is not None:
+            return (f"{format_value(temp, '°C')} - {t('hold still')}", TEXT_MUTED)
+        return (t(TEMPERATURE_REASONS.get(status, 'Aim forehead at sensor and hold still')), TEXT_MUTED)
 
     def _send_ready(self):
         """The user says they are in position: let the worker read."""
@@ -1424,7 +1512,7 @@ class KioskApp(ctk.CTk):
         cards = [
             ("Weight", "Multi-point weights: gain + zero", "⚖️"),
             ("Height", "Two tape distances + sound speed", "📏"),
-            ("Temperature", "Two reference temperatures", "🌡️"),
+            ("Temperature", "1-point offset or 2-point fit", "🌡️"),
             ("Pulse/SpO2", "Signal check + spot-check SpO2 curve", "❤️"),
             ("BP / OCR", "Camera view, confidence and repeatability", "🔎"),
         ]
@@ -1487,9 +1575,8 @@ class KioskApp(ctk.CTk):
         'Height': ("Stand a person of known height under the sensor, enter their true "
                    "height, then capture. This trims HEIGHT_OFFSET; check "
                    "SENSOR_MOUNT_HEIGHT_CM (sensor to floor) first."),
-        'Temperature': ("Aim at two stable references at least 5 °C apart, both within "
-                        "20-45 °C. Enter the reference reading and capture the raw sensor "
-                        "value at each one."),
+        'Temperature': ("Choose 1-Point to calibrate offset against a single reference "
+                        "thermometer, or 2-Point (≥ 5 °C apart) to fit gain and offset."),
         'Pulse/SpO2': ("Pair the kiosk ratio R with a reference oximeter at three or "
                        "more saturation levels. Spot-check only, not A_arms validation."),
     }
@@ -1497,6 +1584,7 @@ class KioskApp(ctk.CTk):
     def show_calibration_wizard(self, sensor):
         """Guided reference-point capture for one sensor."""
         self.clear_frame()
+        self._back_action = self.show_calibration_screen
         self._rerender = lambda: self.show_calibration_wizard(sensor)
         header = ctk.CTkFrame(self.main_frame, fg_color="transparent")
         header.pack(fill="x", pady=(4, 2), padx=34)
@@ -1546,27 +1634,41 @@ class KioskApp(ctk.CTk):
         self._wizard_entry = entry
         return entry
 
-    def _calib_async(self, work, done):
-        """Run a slow sensor read off the UI thread, then call done on the UI thread."""
+    def _calib_async(self, work, done, progress=None):
+        """Run a slow sensor read off the UI thread, with optional live progress, then call done on the UI thread."""
         box = queue.Queue()
+        prog_box = queue.Queue() if progress else None
 
         def runner():
             try:
-                box.put((work(), None))
+                if progress:
+                    def post_prog(*args):
+                        prog_box.put(args)
+                    res = work(post_prog)
+                else:
+                    res = work()
+                box.put((res, None))
             except Exception as exc:  # surface the failure, never freeze
                 box.put((None, exc))
 
         threading.Thread(target=runner, daemon=True).start()
 
         def poll():
+            if prog_box:
+                while not prog_box.empty():
+                    try:
+                        args = prog_box.get_nowait()
+                        progress(*args)
+                    except queue.Empty:
+                        break
             try:
                 result, exc = box.get_nowait()
             except queue.Empty:
-                self.after(100, poll)
+                self.after(60, poll)
                 return
             done(result, exc)
 
-        self.after(100, poll)
+        self.after(60, poll)
 
     @staticmethod
     def _points_text(points, unit_a, unit_b):
@@ -1593,22 +1695,49 @@ class KioskApp(ctk.CTk):
             listed.configure(text=self._points_text(points, "kg", "counts"))
             fit.configure(state="normal" if len(points) >= 2 else "disabled")
 
+        def on_weight_progress(info):
+            if not status.winfo_exists():
+                return
+            st = info.get('status')
+            spread = info.get('spread_counts', 0.0)
+            if st == 'stable':
+                status.configure(text=t("🟢 Platform stable! Locking measurement..."),
+                                 text_color=SUCCESS)
+            else:
+                status.configure(
+                    text=t("🟡 Settling (±{:.0f} counts)... keep mass still").format(spread),
+                    text_color="#FF9500")
+
         def captured(result, exc):
             if not status.winfo_exists():
                 return
-            if exc or result is None:
-                status.configure(text=t("Failed - keep the mass still and try again"),
-                                 text_color=DANGER)
+            err_reason = None
+            if isinstance(result, tuple):
+                counts, err_reason = result
+            else:
+                counts = result
+
+            if exc or counts is None:
+                msg = err_reason or t("Failed - keep the mass still and try again")
+                status.configure(text=msg, text_color=DANGER)
                 return
             try:
                 kg = float(entry.get())
             except ValueError:
                 status.configure(text=t("Enter the known mass first"), text_color=DANGER)
                 return
-            points.append((kg, result))
+
+            tare_counts = Config.HX711_TARE_COUNTS
+            if abs(counts - tare_counts) < 2000.0:
+                status.configure(
+                    text=t("Empty platform detected. Place the mass on the scale first."),
+                    text_color=DANGER)
+                return
+
+            points.append((kg, counts))
             refresh()
             entry.delete(0, "end")
-            status.configure(text=t("Point saved. Put the next mass on the scale."),
+            status.configure(text=t("Point saved ({} counts). Put the next mass on the scale.").format(int(counts)),
                              text_color=SUCCESS)
 
         def capture():
@@ -1620,9 +1749,15 @@ class KioskApp(ctk.CTk):
             if not 1.0 <= kg <= 300.0:
                 status.configure(text=t("Mass must be 1-300 kg"), text_color=DANGER)
                 return
+            if Config.HX711_TARE_COUNTS == 0.0:
+                status.configure(text=t("Notice: Platform is not zeroed. Click 'Zero scale' first."),
+                                 text_color="#FF9500")
             status.configure(text=t("Stabilizing... keep the mass still"),
                              text_color=TEXT_MUTED)
-            self._calib_async(self.sensor_manager.capture_weight_counts, captured)
+            self._calib_async(
+                lambda p: self.sensor_manager.capture_weight_counts_stable(progress_cb=p),
+                captured,
+                progress=on_weight_progress)
 
         ctk.CTkButton(body, text=t("Capture point"), height=46, corner_radius=12,
                       command=capture).pack(fill="x", pady=(0, 2))
@@ -1639,8 +1774,9 @@ class KioskApp(ctk.CTk):
             self._run_sensor_checks()  # weight is usable now without a reboot
             points.clear()
             refresh()
-            status.configure(text=t("Weight calibrated. Slope {} counts/kg.").format(
-                result['slope']), text_color=SUCCESS)
+            r2_str = f" (R² = {result['r_squared']:.4f}, max err: {result['residual_kg']:.3f} kg)" if 'r_squared' in result else ""
+            status.configure(text=t("Weight calibrated. Slope {} counts/kg{}.").format(
+                result['slope'], r2_str), text_color=SUCCESS)
 
         fit.configure(command=save)
         refresh()
@@ -1648,6 +1784,19 @@ class KioskApp(ctk.CTk):
     def _wizard_height(self, body, status):
         entry = self._calib_entry(body, "Known height (cm)")
         entry.pack(fill="x", pady=(0, 4))
+
+        def on_height_progress(info):
+            if not status.winfo_exists():
+                return
+            st = info.get('status')
+            spread = info.get('spread', 0.0)
+            if st == 'stable':
+                status.configure(text=t("🟢 Stable echo captured! Calculating offset..."),
+                                 text_color=SUCCESS)
+            else:
+                status.configure(
+                    text=t("🟡 Measuring... echo spread ±{:.2f} cm (keep still)").format(spread),
+                    text_color="#FF9500")
 
         def captured(result, exc):
             if not status.winfo_exists():
@@ -1674,12 +1823,24 @@ class KioskApp(ctk.CTk):
                 return
             status.configure(text=t("Measuring... stand still"), text_color=TEXT_MUTED)
             self._calib_async(
-                lambda: self.sensor_manager.calibrate_height(known_cm), captured)
+                lambda p: self.sensor_manager.calibrate_height(known_cm, progress_cb=p),
+                captured,
+                progress=on_height_progress)
 
         ctk.CTkButton(body, text=t("Capture & save"), height=46, corner_radius=12,
                       command=capture).pack(fill="x", pady=(0, 2))
 
     def _wizard_temperature(self, body, status):
+        mode_seg = ctk.CTkSegmentedButton(body, values=[t("1-Point (Offset)"), t("2-Point (Gain + Offset)")],
+                                          height=36, font=ctk.CTkFont(size=14, weight="bold"))
+        mode_seg.set(t("1-Point (Offset)"))
+        mode_seg.pack(fill="x", pady=(0, 4))
+
+        hint_lbl = ctk.CTkLabel(body, text=t("Single reference: trims offset (gain = 1.0)"),
+                                font=ctk.CTkFont(size=13), text_color=TEXT_MUTED,
+                                justify="left", anchor="w")
+        hint_lbl.pack(fill="x", pady=(0, 4))
+
         entry = self._calib_entry(body, "Reference temperature (°C)")
         entry.pack(fill="x", pady=(0, 4))
         points = []
@@ -1693,7 +1854,34 @@ class KioskApp(ctk.CTk):
         def refresh():
             listed.configure(text=self._points_text(
                 [(raw, true) for raw, true in points], "°C raw", "°C ref"))
-            fit.configure(state="normal" if len(points) >= 2 else "disabled")
+            is_1pt = ("1-Point" in str(mode_seg.get()))
+            min_pts = 1 if is_1pt else 2
+            fit.configure(state="normal" if len(points) >= min_pts else "disabled")
+
+        def on_mode_change(choice):
+            points.clear()
+            entry.delete(0, "end")
+            status.configure(text=t("—"), text_color=TEXT_MUTED)
+            if "1-Point" in str(choice):
+                hint_lbl.configure(text=t("Single reference: trims offset (gain = 1.0)"))
+            else:
+                hint_lbl.configure(text=t("Two references ≥ 5 °C apart: fits gain + offset"))
+            refresh()
+
+        mode_seg.configure(command=on_mode_change)
+
+        def on_temp_progress(info):
+            if not status.winfo_exists():
+                return
+            st = info.get('status')
+            spread = info.get('spread', 0.0)
+            if st == 'stable':
+                status.configure(text=t("🟢 Stable thermal reading locked!"),
+                                 text_color=SUCCESS)
+            else:
+                status.configure(
+                    text=t("🟡 Reading temp... spread ±{:.2f} °C").format(spread),
+                    text_color="#FF9500")
 
         def captured(result, exc):
             if not status.winfo_exists():
@@ -1711,11 +1899,23 @@ class KioskApp(ctk.CTk):
             if not 20.0 <= true_c <= 45.0:
                 status.configure(text=t("Reference must be 20-45 °C"), text_color=DANGER)
                 return
+            is_1pt = ("1-Point" in str(mode_seg.get()))
+            if is_1pt:
+                points.clear()
             points.append((round(result, 2), true_c))
             refresh()
             entry.delete(0, "end")
-            status.configure(text=t("Point saved. Move to the second reference."),
-                             text_color=SUCCESS)
+            if is_1pt:
+                status.configure(
+                    text=t("Point saved. Tap 'Fit & save' to apply, or switch to 2-Point."),
+                    text_color=SUCCESS)
+            else:
+                if len(points) == 1:
+                    status.configure(text=t("Point saved. Move to the second reference."),
+                                     text_color=SUCCESS)
+                else:
+                    status.configure(text=t("Points captured. Tap 'Fit & save' to apply."),
+                                     text_color=SUCCESS)
 
         def capture():
             try:
@@ -1725,24 +1925,39 @@ class KioskApp(ctk.CTk):
                                  text_color=DANGER)
                 return
             status.configure(text=t("Reading..."), text_color=TEXT_MUTED)
-            self._calib_async(self.sensor_manager._read_temperature_raw, captured)
+            self._calib_async(
+                lambda p: self.sensor_manager.capture_temperature_raw_stable(progress_cb=p),
+                captured,
+                progress=on_temp_progress)
 
         ctk.CTkButton(body, text=t("Capture temperature"), height=46, corner_radius=12,
                       command=capture).pack(fill="x", pady=(0, 2))
 
         def save():
+            is_1pt = ("1-Point" in str(mode_seg.get()))
             result = self.sensor_manager.calibrate_temperature_points(points)
             if result is None:
-                status.configure(
-                    text=t("Fit rejected - use two references at least 5 °C apart"),
-                    text_color=DANGER)
+                if is_1pt:
+                    status.configure(
+                        text=t("Fit rejected - reference must be 20-45 °C"),
+                        text_color=DANGER)
+                else:
+                    status.configure(
+                        text=t("Fit rejected - use two references at least 5 °C apart"),
+                        text_color=DANGER)
                 return
-            self.db_manager.save_calibration('Temperature', 'gain_offset', result,
-                                             len(points))
+            kind = 'temp_offset' if is_1pt else 'gain_offset'
+            self.db_manager.save_calibration('Temperature', kind, result, len(points))
             points.clear()
             refresh()
-            status.configure(text=t("Temperature calibrated. Gain {}.").format(
-                result['gain']), text_color=SUCCESS)
+            if is_1pt:
+                status.configure(
+                    text=t("Temperature calibrated (1-point). Offset {:+.2f} °C.").format(
+                        result['offset']), text_color=SUCCESS)
+            else:
+                r2_str = f" (R² = {result['r_squared']:.4f}, max err: {result['residual_c']:.2f} °C)" if 'r_squared' in result else ""
+                status.configure(text=t("Temperature calibrated. Gain {}{}.").format(
+                    result['gain'], r2_str), text_color=SUCCESS)
 
         fit.configure(command=save)
         refresh()
@@ -1854,8 +2069,9 @@ class KioskApp(ctk.CTk):
                                              len(points))
             points.clear()
             refresh()
-            status.configure(text=t("SpO2 curve saved. Residual {}%.").format(
-                result['residual']), text_color=SUCCESS)
+            r2_str = f" (R² = {result['r_squared']:.4f})" if 'r_squared' in result else ""
+            status.configure(text=t("SpO2 curve saved. Residual {}%{}.").format(
+                result['residual'], r2_str), text_color=SUCCESS)
 
         fit.configure(command=save)
         refresh()
@@ -1873,6 +2089,7 @@ class KioskApp(ctk.CTk):
     def show_calibration_history_screen(self):
         """Saved fits, newest first, with a one-tap restore."""
         self.clear_frame()
+        self._back_action = self.show_calibration_screen
         self._rerender = self.show_calibration_history_screen
         self._kbd_hide()
         header = ctk.CTkFrame(self.main_frame, fg_color="transparent")
@@ -1889,7 +2106,8 @@ class KioskApp(ctk.CTk):
         rows.pack(fill="both", expand=True, padx=30, pady=(4, 0))
         records = self.db_manager.get_calibration_history(50)
         restore_kinds = {'linear_fit', 'distance_fit', 'height_offset',
-                         'gain_offset', 'quadratic_fit'}
+                         'gain_offset', 'temp_offset', 'temperature_offset',
+                         'quadratic_fit'}
         if not records:
             ctk.CTkLabel(rows, text=t("No calibration has been saved yet."),
                          font=ctk.CTkFont(size=15), text_color=TEXT_MUTED).pack(pady=20)
@@ -1946,11 +2164,14 @@ class KioskApp(ctk.CTk):
     # --------------------------------------------------------- validation
 
     VALIDATION_METRICS = {
-        'Weight': ('weight', 'kg', 0.2),
-        'Height': ('height', 'cm', 0.2),
-        'Temperature': ('temperature', '°C', 0.2),
-        'Pulse': ('pulse_rate', 'bpm', 3.0),
+        'Weight': ('weight', 'kg', 0.5),
+        'Height': ('height', 'cm', 1.0),
+        'Temperature': ('temperature', '°C', 0.3),
+        'Pulse': ('pulse_rate', 'bpm', 5.0),
         'SpO2': ('spo2', '%', 3.5),
+        'Systolic BP': ('systolic_bp', 'mmHg', 5.0),
+        'Diastolic BP': ('diastolic_bp', 'mmHg', 5.0),
+        'BMI': ('bmi', 'kg/m²', 0.5),
     }
 
     def _validation_reading(self, metric):
@@ -1960,13 +2181,26 @@ class KioskApp(ctk.CTk):
         if metric == 'Height':
             return sm.read_height()
         if metric == 'Temperature':
-            return sm.read_temperature()
+            res = sm.read_temperature_stable()
+            return res[0] if isinstance(res, tuple) else res
+        if metric in ('Systolic BP', 'Diastolic BP'):
+            bp = self.ocr_processor.read_bp(start=sm.press_bp_start)
+            if isinstance(bp, dict):
+                return bp.get('systolic' if metric == 'Systolic BP' else 'diastolic')
+            return None
+        if metric == 'BMI':
+            w = sm.read_weight_stable()[0]
+            h = sm.read_height()
+            if w and h and h > 0:
+                return round(w / ((h / 100.0) ** 2), 1)
+            return None
         pulse, spo2, _ = sm.read_pulse_quality()
         return pulse if metric == 'Pulse' else spo2
 
     def show_validation_screen(self):
         """Paired reference/kiosk trials, ranked against thresholds.md."""
         self.clear_frame()
+        self._back_action = self.show_calibration_screen
         self._rerender = self.show_validation_screen
         header = ctk.CTkFrame(self.main_frame, fg_color="transparent")
         header.pack(fill="x", pady=(4, 2), padx=34)
@@ -2115,6 +2349,309 @@ class KioskApp(ctk.CTk):
         self._register_chrome(header)
         self._cancel_idle()
 
+    # --------------------------------------------------- data gathering mode
+
+    RESEARCH_METRICS = [
+        ('Weight', 'weight', 'kg', 0.5, '{:.1f}', 'OIML R 76-1 (±0.1–0.5 kg)'),
+        ('Height', 'height', 'cm', 1.0, '{:.1f}', 'WHO TR 854 (±1.0–1.5 cm)'),
+        ('BMI', 'bmi', 'kg/m²', 0.5, '{:.1f}', 'WHO TR 894 (±0.5 kg/m²)'),
+        ('Temperature', 'temperature', '°C', 0.3, '{:.1f}', 'ASTM E1965-98 (±0.3–0.5 °C)'),
+        ('Pulse', 'pulse_rate', 'bpm', 5.0, '{:d}', 'ANSI/AAMI EC13 (±5 bpm / ±5%)'),
+        ('SpO2', 'spo2', '%', 3.5, '{:d}', 'ISO 80601-2-61 (Arms ≤ 3.0–4.0%)'),
+        ('Systolic BP', 'systolic_bp', 'mmHg', 5.0, '{:d}', 'ISO 81060-2 (MAE ≤ 5, SD ≤ 8)'),
+        ('Diastolic BP', 'diastolic_bp', 'mmHg', 5.0, '{:d}', 'ISO 81060-2 (MAE ≤ 5, SD ≤ 8)'),
+    ]
+
+    def open_data_gathering(self):
+        """PIN gate for dedicated Data Gathering & Reference Comparison mode."""
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(t("Data Gathering"))
+        dialog.geometry(self._dialog_geometry(420, 450))
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text=t("Enter PIN for Data Gathering"),
+                     font=ctk.CTkFont(size=18)).pack(pady=(22, 10))
+        entry = ctk.CTkEntry(dialog, show="•", font=ctk.CTkFont(size=18), height=48,
+                             justify="center", corner_radius=12, width=240)
+        entry.pack(padx=30)
+        entry.focus_set()
+
+        def backspace():
+            position = entry.index("insert")
+            if position:
+                entry.delete(position - 1)
+
+        def clear():
+            entry.delete(0, "end")
+
+        def type_digit(ch):
+            entry.insert("end", ch)
+
+        pad = ctk.CTkFrame(dialog, fg_color="transparent")
+        pad.pack(pady=(12, 0))
+        for r, labels in enumerate((("1", "2", "3"), ("4", "5", "6"),
+                                    ("7", "8", "9"), ("⌫", "0", "Clear"))):
+            for c, label in enumerate(labels):
+                if label == "⌫":
+                    command = backspace
+                elif label == "Clear":
+                    command = clear
+                else:
+                    command = lambda ch=label: type_digit(ch)
+                ctk.CTkButton(pad, text=label, width=96, height=52,
+                              corner_radius=10, font=ctk.CTkFont(size=20),
+                              command=command
+                              ).grid(row=r, column=c, padx=4, pady=4)
+
+        def submit(_=None):
+            if entry.get().strip() == str(Config.CALIBRATION_PIN):
+                dialog.destroy()
+                self.show_data_gathering_screen()
+            else:
+                entry.delete(0, "end")
+
+        def cancel():
+            dialog.destroy()
+
+        entry.bind("<Return>", submit)
+        row = ctk.CTkFrame(dialog, fg_color="transparent")
+        row.pack(pady=14)
+        ctk.CTkButton(row, text=t("Cancel"), height=48, width=150, corner_radius=12,
+                      font=ctk.CTkFont(size=16), fg_color="transparent",
+                      text_color="#007AFF", border_width=2, border_color="#007AFF",
+                      command=cancel).pack(side="left", padx=6)
+        ctk.CTkButton(row, text=t("Unlock"), height=48, width=150, corner_radius=12,
+                      font=ctk.CTkFont(size=16, weight="bold"),
+                      command=submit).pack(side="left", padx=6)
+
+    def show_data_gathering_screen(self):
+        """Dedicated research screen for data gathering and reference comparison."""
+        self.clear_frame()
+        self._back_action = self.show_welcome_screen
+        self._rerender = self.show_data_gathering_screen
+        self._kbd_hide()
+
+        header = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        header.pack(fill="x", pady=(6, 2), padx=24)
+        ctk.CTkLabel(header, text="🔬 " + t("Data Gathering"),
+                     font=ctk.CTkFont(size=22, weight="bold")).pack(side="left", anchor="w")
+        ctk.CTkButton(header, text="🌡️ " + t("Calibrate Temp"), font=ctk.CTkFont(size=13, weight="bold"),
+                      width=130, height=34, corner_radius=10, fg_color="#e8f0fe", hover_color="#d6e4fc",
+                      text_color="#0b57d0",
+                      command=lambda: self.show_calibration_wizard('Temperature')).pack(side="left", padx=(16, 0))
+        ctk.CTkButton(header, text=t("← Back"), font=ctk.CTkFont(size=14), width=90,
+                      height=34, corner_radius=10, fg_color="transparent",
+                      text_color="#007AFF", hover_color="gray90",
+                      command=self.show_welcome_screen).pack(side="right")
+
+        sub_bar = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        sub_bar.pack(fill="x", padx=24, pady=(2, 4))
+
+        ctk.CTkLabel(sub_bar, text=t("Subject ID:"), font=ctk.CTkFont(size=14, weight="bold")).pack(side="left", padx=(0, 6))
+        subj_var = ctk.StringVar(value=self.db_manager.get_next_subject_id())
+        subj_entry = ctk.CTkEntry(sub_bar, textvariable=subj_var, width=120, height=36, font=ctk.CTkFont(size=14))
+        subj_entry.pack(side="left", padx=(0, 16))
+        self.keyboard.attach(subj_entry, "full")
+
+        ctk.CTkLabel(sub_bar, text=t("Notes:"), font=ctk.CTkFont(size=14)).pack(side="left", padx=(0, 6))
+        notes_var = ctk.StringVar(value="")
+        notes_entry = ctk.CTkEntry(sub_bar, textvariable=notes_var, width=240, height=36, font=ctk.CTkFont(size=13),
+                                   placeholder_text="Reference brand / arm / condition...")
+        notes_entry.pack(side="left", padx=(0, 16))
+        self.keyboard.attach(notes_entry, "full")
+
+        status_lbl = ctk.CTkLabel(sub_bar, text=t("Ready for trial."), font=ctk.CTkFont(size=13), text_color=TEXT_MUTED)
+        status_lbl.pack(side="left", fill="x", expand=True)
+
+        # Table container
+        table_frame = ctk.CTkScrollableFrame(self.main_frame, height=330, corner_radius=10)
+        table_frame.pack(fill="both", expand=True, padx=24, pady=(0, 4))
+
+        # Grid Headers (Reference input and error columns removed to record on paper/excel)
+        headers = [t("Metric"), t("Kiosk Reading"), t("Action")]
+        weights = [260, 240, 140]
+        for c_idx, (h_text, w) in enumerate(zip(headers, weights)):
+            table_frame.columnconfigure(c_idx, weight=1, minsize=w)
+            ctk.CTkLabel(table_frame, text=h_text, font=ctk.CTkFont(size=14, weight="bold"),
+                         text_color=TEXT_MUTED).grid(row=0, column=c_idx, padx=12, pady=(4, 6), sticky="w")
+
+        # Metric state dictionaries
+        kiosk_vals = {}
+        kiosk_labels = {}
+        measure_btns = {}
+
+        for r_idx, (label, key, unit, tol, fmt, standard) in enumerate(self.RESEARCH_METRICS, start=1):
+            title_cell = ctk.CTkFrame(table_frame, fg_color="transparent")
+            title_cell.grid(row=r_idx, column=0, padx=12, pady=4, sticky="w")
+            ctk.CTkLabel(title_cell, text=f"{label} ({unit})", font=ctk.CTkFont(size=14, weight="bold")
+                         ).pack(anchor="w")
+            ctk.CTkLabel(title_cell, text=standard, font=ctk.CTkFont(size=11),
+                         text_color=TEXT_MUTED).pack(anchor="w")
+
+            k_lbl = ctk.CTkLabel(table_frame, text="—", font=ctk.CTkFont(size=16, weight="bold"),
+                                 text_color="#007AFF")
+            k_lbl.grid(row=r_idx, column=1, padx=12, pady=4, sticky="w")
+            kiosk_labels[label] = k_lbl
+
+            if label == 'BMI':
+                auto_lbl = ctk.CTkLabel(table_frame, text=t("Auto from W & H"),
+                                        font=ctk.CTkFont(size=12, slant="italic"), text_color=TEXT_MUTED)
+                auto_lbl.grid(row=r_idx, column=2, padx=12, pady=4, sticky="w")
+            else:
+                m_btn = ctk.CTkButton(table_frame, text=t("Measure"), width=110, height=34, corner_radius=10,
+                                      font=ctk.CTkFont(size=13))
+                m_btn.grid(row=r_idx, column=2, padx=12, pady=4, sticky="w")
+                measure_btns[label] = m_btn
+
+            def make_measure_cmd(m_name=label, k=key, f_str=fmt, u=unit):
+                def _do_measure():
+                    if m_name in measure_btns:
+                        measure_btns[m_name].configure(state="disabled")
+                    status_lbl.configure(text=f"Measuring {m_name}...", text_color="#007AFF")
+
+                    def _run():
+                        sm = self.sensor_manager
+                        if m_name == 'Weight':
+                            return sm.read_weight_stable()[0]
+                        if m_name == 'Height':
+                            return sm.read_height()
+                        if m_name == 'Temperature':
+                            res = sm.read_temperature_stable()
+                            return res[0] if isinstance(res, tuple) else res
+                        if m_name in ('Pulse', 'SpO2'):
+                            return sm.read_pulse_stable()
+                        if m_name in ('Systolic BP', 'Diastolic BP'):
+                            return self.ocr_processor.read_bp(start=sm.press_bp_start)
+                        return None
+
+                    def _done(result, exc):
+                        if m_name in measure_btns:
+                            measure_btns[m_name].configure(state="normal")
+                        if exc or result is None:
+                            status_lbl.configure(text=f"Error reading {m_name}.", text_color=DANGER)
+                            return
+                        if m_name in ('Pulse', 'SpO2'):
+                            p_val, s_val, _ = result
+                            if p_val is not None:
+                                kiosk_vals['Pulse'] = p_val
+                                kiosk_labels['Pulse'].configure(text=f"{int(p_val)} bpm")
+                            if s_val is not None:
+                                kiosk_vals['SpO2'] = s_val
+                                kiosk_labels['SpO2'].configure(text=f"{int(s_val)} %")
+                            status_lbl.configure(text="Pulse & SpO2 measured.", text_color=SUCCESS)
+                        elif m_name in ('Systolic BP', 'Diastolic BP'):
+                            if isinstance(result, dict) and result.get('systolic') is not None:
+                                sys_v = result['systolic']
+                                dia_v = result['diastolic']
+                                kiosk_vals['Systolic BP'] = sys_v
+                                kiosk_labels['Systolic BP'].configure(text=f"{int(sys_v)} mmHg")
+                                kiosk_vals['Diastolic BP'] = dia_v
+                                kiosk_labels['Diastolic BP'].configure(text=f"{int(dia_v)} mmHg")
+                                if result.get('pulse') and kiosk_vals.get('Pulse') is None:
+                                    kiosk_vals['Pulse'] = result['pulse']
+                                    kiosk_labels['Pulse'].configure(text=f"{int(result['pulse'])} bpm")
+                                status_lbl.configure(text="Blood pressure measured.", text_color=SUCCESS)
+                            else:
+                                status_lbl.configure(text="Could not read BP.", text_color=DANGER)
+                        else:
+                            kiosk_vals[m_name] = result
+                            kiosk_labels[m_name].configure(text=f"{f_str.format(result)} {u}")
+                            status_lbl.configure(text=f"{m_name} measured: {result}", text_color=SUCCESS)
+
+                        # Auto-calculate BMI whenever Weight and Height are both measured
+                        if kiosk_vals.get('Weight') and kiosk_vals.get('Height'):
+                            try:
+                                w_v = float(kiosk_vals['Weight'])
+                                h_m = float(kiosk_vals['Height']) / 100.0
+                                if h_m > 0:
+                                    bmi_v = round(w_v / (h_m * h_m), 1)
+                                    kiosk_vals['BMI'] = bmi_v
+                                    if 'BMI' in kiosk_labels:
+                                        kiosk_labels['BMI'].configure(text=f"{bmi_v:.1f} kg/m²")
+                            except Exception:
+                                pass
+
+                    self._calib_async(_run, _done)
+                return _do_measure
+
+            if label != 'BMI':
+                m_btn.configure(command=make_measure_cmd())
+
+        # Footer Actions
+        footer = ctk.CTkFrame(self.main_frame, fg_color="transparent")
+        footer.pack(fill="x", padx=24, pady=(4, 6))
+
+        def save_and_next():
+            subj_id = subj_var.get().strip() or "SUBJ-001"
+            notes_str = notes_var.get().strip()
+            saved_count = 0
+
+            csv_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "research_trials.csv")
+            csv_exists = os.path.exists(csv_path)
+
+            for m_name, k_val in kiosk_vals.items():
+                if k_val is not None:
+                    try:
+                        self.db_manager.save_research_trial(subj_id, m_name, k_val, reference_value=None, notes=notes_str)
+                        saved_count += 1
+                        with open(csv_path, 'a', newline='') as f:
+                            w = csv.writer(f)
+                            if not csv_exists:
+                                w.writerow(['Timestamp', 'Subject_ID', 'Metric', 'Kiosk_Value', 'Reference_Value', 'Error', 'Notes'])
+                                csv_exists = True
+                            w.writerow([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), subj_id, m_name, k_val, "", "", notes_str])
+                    except Exception:
+                        pass
+
+            if saved_count == 0:
+                status_lbl.configure(text=t("Nothing to save — measure at least one metric first."), text_color=DANGER)
+                return
+
+            next_id = self.db_manager.get_next_subject_id()
+            subj_var.set(next_id)
+            notes_var.set("")
+            kiosk_vals.clear()
+            for lbl in kiosk_labels.values():
+                lbl.configure(text="—")
+
+            status_lbl.configure(text=f"✓ Saved {saved_count} readings for {subj_id}! Ready for {next_id}.", text_color=SUCCESS)
+
+        def export_csv():
+            rows = self.db_manager.get_research_trials()
+            if not rows:
+                status_lbl.configure(text=t("No trials in database to export."), text_color=DANGER)
+                return
+            fn = f"research_trials_{datetime.now():%Y%m%d_%H%M%S}.csv"
+            exp_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), fn)
+            with open(exp_path, 'w', newline='') as f:
+                w = csv.writer(f)
+                w.writerow(['ID', 'Timestamp', 'Subject_ID', 'Metric', 'Kiosk_Value', 'Reference_Value', 'Error', 'Notes'])
+                for r in rows:
+                    w.writerow([r['id'], r['timestamp'], r['subject_id'], r['metric'], r['kiosk_value'], r['reference_value'], r['error'], r.get('notes', '')])
+            status_lbl.configure(text=f"Exported {len(rows)} trials to {fn}", text_color=SUCCESS)
+
+        ctk.CTkButton(footer, text=t("Save Trial & Next Subject"), height=42, corner_radius=12,
+                      font=ctk.CTkFont(size=15, weight="bold"), fg_color="#007AFF", hover_color="#0051D5",
+                      command=save_and_next).pack(side="left", fill="x", expand=True)
+
+        ctk.CTkButton(footer, text=t("Export CSV"), height=42, width=130, corner_radius=12,
+                      font=ctk.CTkFont(size=14), fg_color="transparent", text_color="#007AFF",
+                      border_width=2, border_color="#007AFF", hover_color="gray95",
+                      command=export_csv).pack(side="left", padx=(10, 0))
+
+        def clear_inputs():
+            kiosk_vals.clear()
+            for lbl in kiosk_labels.values():
+                lbl.configure(text="—")
+            status_lbl.configure(text=t("Cleared."), text_color=TEXT_MUTED)
+
+        ctk.CTkButton(footer, text=t("Clear"), height=42, width=90, corner_radius=12,
+                      font=ctk.CTkFont(size=14), fg_color="transparent", text_color=TEXT_MUTED,
+                      hover_color="gray90", command=clear_inputs).pack(side="left", padx=(10, 0))
+
+        self._register_chrome(header)
+        self._cancel_idle()
+
     # ------------------------------------------------------- BP / OCR check
 
     OCR_ROWS = (('systolic', 'SYS'), ('diastolic', 'DIA'), ('pulse', 'PUL'))
@@ -2126,6 +2663,7 @@ class KioskApp(ctk.CTk):
     def show_camera_check_screen(self):
         """Technician view: alignment plus what the OCR read had to work with."""
         self.clear_frame()
+        self._back_action = self.show_calibration_screen
         self._rerender = self.show_camera_check_screen
         self._kbd_hide()
 
@@ -2554,15 +3092,61 @@ class KioskApp(ctk.CTk):
             for child in rows.winfo_children():
                 child.destroy()
             for i, (name, ok, detail) in enumerate(checks):
-                ctk.CTkLabel(rows, text=t("OK") if ok else "FAIL", width=56,
+                has_warn = "warning" in detail.lower() or "jitter" in detail.lower() or "jumps" in detail.lower()
+                if not ok:
+                    tag_text = "FAIL"
+                    tag_color = "#FF3B30"
+                elif has_warn:
+                    tag_text = "WARN"
+                    tag_color = "#FF9500"
+                else:
+                    tag_text = t("OK")
+                    tag_color = SUCCESS
+
+                ctk.CTkLabel(rows, text=tag_text, width=64,
                              font=ctk.CTkFont(size=14, weight="bold"),
-                             text_color=SUCCESS if ok else DANGER
+                             text_color=tag_color
                              ).grid(row=i, column=0, sticky="w", pady=3)
                 ctk.CTkLabel(rows, text=t(name), width=110, anchor="w",
                              font=ctk.CTkFont(size=15, weight="bold")
                              ).grid(row=i, column=1, sticky="w", padx=(8, 0))
                 ctk.CTkLabel(rows, text=detail, anchor="w", justify="left",
-                             wraplength=500, font=ctk.CTkFont(size=13),
+                             wraplength=520, font=ctk.CTkFont(size=13),
+                             text_color=TEXT_MUTED
+                             ).grid(row=i, column=2, sticky="w", padx=(8, 0))
+
+        def draw_audit(audit):
+            for child in rows.winfo_children():
+                child.destroy()
+            for i, (name, data) in enumerate(audit.items()):
+                st = data.get('status', 'UNKNOWN')
+                ok = data.get('ok', False)
+                u = data.get('unit', '')
+                spread = data.get('spread', 0.0)
+                max_j = data.get('max_jump', 0.0)
+                detail = data.get('detail', '')
+
+                if st == 'STABLE':
+                    tag_color = SUCCESS
+                    tag_text = t("STEADY")
+                elif st == 'JUMPING':
+                    tag_color = "#FF9500"
+                    tag_text = t("JITTER")
+                else:
+                    tag_color = TEXT_MUTED
+                    tag_text = st
+
+                ctk.CTkLabel(rows, text=tag_text, width=64,
+                             font=ctk.CTkFont(size=13, weight="bold"),
+                             text_color=tag_color
+                             ).grid(row=i, column=0, sticky="w", pady=4)
+                ctk.CTkLabel(rows, text=t(name), width=110, anchor="w",
+                             font=ctk.CTkFont(size=14, weight="bold")
+                             ).grid(row=i, column=1, sticky="w", padx=(8, 0))
+                
+                det_text = f"Spread ±{spread:.2f} {u} (max jump: {max_j:.2f} {u}) · {detail}"
+                ctk.CTkLabel(rows, text=det_text, anchor="w", justify="left",
+                             wraplength=520, font=ctk.CTkFont(size=13),
                              text_color=TEXT_MUTED
                              ).grid(row=i, column=2, sticky="w", padx=(8, 0))
 
@@ -2570,16 +3154,42 @@ class KioskApp(ctk.CTk):
 
         btns = ctk.CTkFrame(self.main_frame, fg_color="transparent")
         btns.pack(fill="x", padx=40, pady=(6, 0))
-        ctk.CTkButton(btns, text=t("Re-check"), font=ctk.CTkFont(size=16),
-                      height=48, corner_radius=12, fg_color="#007AFF",
-                      hover_color="#0051D5",
-                      command=lambda: draw(self._run_sensor_checks())
-                      ).pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(btns, text=t("Back"), font=ctk.CTkFont(size=16),
-                      height=48, corner_radius=12, fg_color="transparent",
+
+        recheck_btn = ctk.CTkButton(btns, text=t("Re-check"), font=ctk.CTkFont(size=15),
+                                    height=46, corner_radius=12, fg_color="#007AFF",
+                                    hover_color="#0051D5",
+                                    command=lambda: draw(self._run_sensor_checks()))
+        recheck_btn.pack(side="left", fill="x", expand=True)
+
+        def run_jitter_test():
+            jitter_btn.configure(state="disabled")
+            recheck_btn.configure(state="disabled")
+            for child in rows.winfo_children():
+                child.destroy()
+            ctk.CTkLabel(rows, text=t("Auditing sensor signal stability..."),
+                         font=ctk.CTkFont(size=15), text_color="#007AFF"
+                         ).pack(pady=20)
+            
+            def done(audit_res, exc):
+                jitter_btn.configure(state="normal")
+                recheck_btn.configure(state="normal")
+                if exc or not audit_res:
+                    draw(self._run_sensor_checks())
+                    return
+                draw_audit(audit_res)
+
+            self._calib_async(lambda: self.sensor_manager.check_sensor_stability_audit(sample_duration=2.0), done)
+
+        jitter_btn = ctk.CTkButton(btns, text=t("Test Signal Jitter & Jumps"), font=ctk.CTkFont(size=15),
+                                   height=46, corner_radius=12, fg_color="#5856D6", hover_color="#3634A3",
+                                   command=run_jitter_test)
+        jitter_btn.pack(side="left", fill="x", expand=True, padx=(8, 0))
+
+        ctk.CTkButton(btns, text=t("Back"), font=ctk.CTkFont(size=15),
+                      height=46, corner_radius=12, fg_color="transparent",
                       text_color="#007AFF", hover_color="gray90",
                       command=self.show_calibration_screen
-                      ).pack(side="left", fill="x", expand=True, padx=(10, 0))
+                      ).pack(side="left", fill="x", expand=True, padx=(8, 0))
 
         self._register_chrome(header)
         self._cancel_idle()
@@ -2833,13 +3443,13 @@ class KioskApp(ctk.CTk):
         """
         steps = [
             {'icon': '❤️', 'title': 'Heart rate and oxygen',
-             'how': 'Put your finger fully into the clip, palm down, and stay still',
-             'fix': 'Push your fingertip fully into the clip and keep still',
+             'how': 'Put your finger fully into the hole, palm down, and stay still',
+             'fix': 'Push your fingertip fully into the hole and keep still',
              'check': ('Pulse/SpO2',),
              'live': True,
              'ready_label': 'Start Reading',
              'reader': lambda progress=None: self.sensor_manager.read_pulse_stable(
-                 progress, self._measure_cancel),
+                 progress, self._measure_cancel, allow_fallback=True),
              'live_text': self._live_pulse,
              'mapper': lambda r: {'pulse_rate': r[0], 'spo2': r[1]},
              'reason': lambda r: r[2],
@@ -2850,8 +3460,14 @@ class KioskApp(ctk.CTk):
              'how': 'Face the sensor, forehead about 5 cm away, and stay still',
              'fix': 'Forehead at the infrared sensor, 5 cm away, hair and glasses clear',
              'check': ('Temperature',),
-             'reader': self.sensor_manager.read_temperature,
-             'mapper': lambda r: {'temperature': r},
+             'live': True,
+             'ready_label': 'Start Reading',
+             'reader': lambda progress=None: self.sensor_manager.read_temperature_stable(
+                 progress, self._measure_cancel, allow_fallback=True),
+             'live_text': self._live_temperature,
+             'mapper': lambda r: {'temperature': r[0] if isinstance(r, tuple) else r},
+             'reason': lambda r: r[1] if isinstance(r, tuple) else None,
+             'reasons': TEMPERATURE_REASONS,
              'keys': ('temperature',),
              'show': lambda g: format_value(g.get('temperature'), '°C')},
             {'icon': '⚖️', 'title': 'Weight',
@@ -2861,7 +3477,7 @@ class KioskApp(ctk.CTk):
              'live': True,
              'ready_label': 'Start Reading',
              'reader': lambda progress=None: self.sensor_manager.read_weight_stable(
-                 progress),
+                 progress, allow_fallback=True),
              'live_text': self._live_weight,
              'mapper': lambda r: {'weight': r[0]},
              'reason': lambda r: r[1],
@@ -2872,7 +3488,7 @@ class KioskApp(ctk.CTk):
              'how': 'Stand straight under the sensor, look ahead, feet together',
              'fix': 'Stand under the sensor, look straight ahead, do not tiptoe',
              'check': ('Height',),
-             'reader': self.sensor_manager.read_height,
+             'reader': lambda: self.sensor_manager.read_height(allow_fallback=True),
              'mapper': lambda r: {'height': r},
              'keys': ('height',),
              'show': lambda g: format_value(g.get('height'), 'cm')},

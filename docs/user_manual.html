@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Barangay Health Monitoring Kiosk - User Manual</title>
+  <style>
+    /* -------------------------------------------------------------
+       BASE DESIGN & TYPOGRAPHY (Apple Minimalism & Clean Healthcare)
+       ------------------------------------------------------------- */
+    :root {
+      --primary: #007aff;
+      --primary-dark: #0051d5;
+      --primary-light: #e8f0fe;
+      --text-main: #1f2937;
+      --text-muted: #4b5563;
+      --bg-light: #f9fafb;
+      --bg-card: #ffffff;
+      --border: #e5e7eb;
+      --border-dark: #cbd5e1;
+      --green-bg: #e6f4ea;
+      --green-text: #137333;
+      --green-border: #a8dab5;
+      --yellow-bg: #fef7e0;
+      --yellow-text: #b06000;
+      --yellow-border: #f9d77e;
+      --red-bg: #fce8e6;
+      --red-text: #c5221f;
+      --red-border: #f5a39e;
+      --blue-bg: #e8f0fe;
+      --blue-text: #1a73e8;
+      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+      --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text-main);
+      background-color: #f3f4f6;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Container for Screen View */
+    .document-wrapper {
+      max-width: 900px;
+      margin: 30px auto;
+      background: var(--bg-card);
+      padding: 48px;
+      border-radius: 16px;
+      box-shadow: var(--shadow-md);
+      border: 1px solid var(--border);
+    }
+
+    /* -------------------------------------------------------------
+       PRINT ACTION HEADER (Screen Only)
+       ------------------------------------------------------------- */
+    .action-bar {
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .action-bar .brand {
+      font-weight: 700;
+      font-size: 1.1rem;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-print {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--primary);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 20px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s ease, transform 0.1s ease;
+      box-shadow: 0 2px 4px rgba(0, 122, 255, 0.2);
+    }
+
+    .btn-print:hover {
+      background: var(--primary-dark);
+      transform: translateY(-1px);
+    }
+
+    .btn-print svg {
+      width: 18px;
+      height: 18px;
+      fill: currentColor;
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-light);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-size: 14px;
+      font-weight: 500;
+      text-decoration: none;
+      transition: background 0.15s ease;
+    }
+
+    .btn-secondary:hover {
+      background: #e5e7eb;
+      color: var(--text-main);
+    }
+
+    /* -------------------------------------------------------------
+       HEADER & TITLE SECTION
+       ------------------------------------------------------------- */
+    .manual-header {
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 24px;
+      margin-bottom: 32px;
+    }
+
+    .badge-capsule {
+      display: inline-block;
+      padding: 4px 12px;
+      background: var(--primary-light);
+      color: var(--primary);
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      border-radius: 20px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: 2.3rem;
+      font-weight: 800;
+      line-height: 1.25;
+      color: #111827;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      font-size: 1.15rem;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+    }
+
+    .manual-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.88rem;
+      color: #6b7280;
+    }
+
+    .manual-meta span {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* -------------------------------------------------------------
+       TYPOGRAPHY & CONTENT BLOCKS
+       ------------------------------------------------------------- */
+    h2 {
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: #111827;
+      margin-top: 40px;
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    h3 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: #1f2937;
+      margin-top: 24px;
+      margin-bottom: 12px;
+    }
+
+    p {
+      margin-bottom: 14px;
+      color: #374151;
+      font-size: 1rem;
+    }
+
+    ul, ol {
+      margin-left: 24px;
+      margin-bottom: 16px;
+      color: #374151;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    /* -------------------------------------------------------------
+       TABLE OF CONTENTS
+       ------------------------------------------------------------- */
+    .toc-card {
+      background: var(--bg-light);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 36px;
+    }
+
+    .toc-card h3 {
+      margin-top: 0;
+      margin-bottom: 14px;
+      font-size: 1.1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .toc-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 10px 24px;
+    }
+
+    .toc-link {
+      color: var(--primary);
+      text-decoration: none;
+      font-size: 0.95rem;
+      font-weight: 500;
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      transition: color 0.15s ease;
+    }
+
+    .toc-link:hover {
+      color: var(--primary-dark);
+      text-decoration: underline;
+    }
+
+    /* -------------------------------------------------------------
+       CALLOUT BOXES & ALERTS
+       ------------------------------------------------------------- */
+    .alert {
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin: 20px 0;
+      border-left: 5px solid;
+      font-size: 0.95rem;
+    }
+
+    .alert-info {
+      background: var(--blue-bg);
+      border-color: var(--blue-text);
+      color: #1e3a8a;
+    }
+
+    .alert-warning {
+      background: var(--yellow-bg);
+      border-color: var(--yellow-text);
+      color: #78350f;
+    }
+
+    .alert-danger {
+      background: var(--red-bg);
+      border-color: var(--red-text);
+      color: #7f1d1d;
+    }
+
+    .alert-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* -------------------------------------------------------------
+       STEP CARDS & GRID LAYOUTS
+       ------------------------------------------------------------- */
+    .step-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #ffffff;
+      padding: 24px;
+      margin-bottom: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .step-card-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid #f3f4f6;
+      padding-bottom: 12px;
+    }
+
+    .step-badge {
+      width: 44px;
+      height: 44px;
+      background: var(--primary-light);
+      color: var(--primary);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .step-title-group h3 {
+      margin: 0;
+      font-size: 1.25rem;
+      color: #111827;
+    }
+
+    .step-sensor-name {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .dos-donts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    .box-do {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 0.92rem;
+    }
+
+    .box-do h4 {
+      color: #15803d;
+      margin-bottom: 6px;
+      font-size: 0.95rem;
+    }
+
+    .box-dont {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 0.92rem;
+    }
+
+    .box-dont h4 {
+      color: #b91c1c;
+      margin-bottom: 6px;
+      font-size: 0.95rem;
+    }
+
+    /* -------------------------------------------------------------
+       TABLES
+       ------------------------------------------------------------- */
+    .table-container {
+      width: 100%;
+      overflow-x: auto;
+      margin: 20px 0 28px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+      text-align: left;
+    }
+
+    th {
+      background: #f9fafb;
+      color: #374151;
+      font-weight: 600;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+    }
+
+    td {
+      padding: 11px 14px;
+      border: 1px solid var(--border);
+      vertical-align: top;
+      color: #374151;
+    }
+
+    tr:nth-child(even) td {
+      background-color: #fafafa;
+    }
+
+    /* Status Pills */
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+
+    .pill-green {
+      background: var(--green-bg);
+      color: var(--green-text);
+      border: 1px solid var(--green-border);
+    }
+
+    .pill-yellow {
+      background: var(--yellow-bg);
+      color: var(--yellow-text);
+      border: 1px solid var(--yellow-border);
+    }
+
+    .pill-red {
+      background: var(--red-bg);
+      color: var(--red-text);
+      border: 1px solid var(--red-border);
+    }
+
+    /* -------------------------------------------------------------
+       HARDWARE DIAGRAM BOX
+       ------------------------------------------------------------- */
+    .hardware-map {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 24px;
+      margin: 20px 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: #1e293b;
+      white-space: pre;
+      overflow-x: auto;
+    }
+
+    /* -------------------------------------------------------------
+       PRINT-SPECIFIC RULES (@media print)
+       ------------------------------------------------------------- */
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        font-size: 10.5pt;
+        line-height: 1.45;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      .document-wrapper {
+        margin: 0 !important;
+        padding: 0 !important;
+        max-width: 100% !important;
+        box-shadow: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+      }
+
+      @page {
+        size: A4 portrait;
+        margin: 15mm 15mm 15mm 15mm;
+      }
+
+      /* Page break logic */
+      .page-break-before {
+        page-break-before: always;
+        break-before: page;
+      }
+
+      .avoid-break {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      h2 {
+        page-break-after: avoid;
+        break-after: avoid;
+        margin-top: 24pt;
+        border-bottom: 1.5pt solid #333333;
+      }
+
+      h3 {
+        page-break-after: avoid;
+        break-after: avoid;
+        margin-top: 14pt;
+      }
+
+      table, .step-card, .alert, .dos-donts-grid {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      th {
+        background-color: #f0f0f0 !important;
+        color: #000000 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .pill {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        border: 1pt solid #000000 !important;
+      }
+
+      a {
+        text-decoration: none;
+        color: #000000;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Floating Screen Action Bar (Hidden on print) -->
+  <header class="action-bar no-print">
+    <div class="brand">
+      <span>🏥</span>
+      <span>Smart Barangay Health Kiosk — Documentation</span>
+    </div>
+    <div style="display: flex; gap: 10px; align-items: center;">
+      <a href="kiosk_quick_guide.html" class="btn-secondary">
+        📄 View 1-Page Poster
+      </a>
+      <button class="btn-print" onclick="window.print()">
+        <svg viewBox="0 0 24 24">
+          <path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/>
+        </svg>
+        Print Manual / Save as PDF
+      </button>
+    </div>
+  </header>
+
+  <!-- Document Wrapper -->
+  <main class="document-wrapper">
+
+    <!-- Manual Title / Header -->
+    <section class="manual-header">
+      <div class="badge-capsule">Official User & Operator Manual</div>
+      <h1>Smart Barangay Health Monitoring Kiosk</h1>
+      <p class="subtitle">Complete Step-by-Step Guide for Citizens, Barangay Health Workers (BHWs), and Operators</p>
+      <div class="manual-meta">
+        <span>📍 Barangay Health Center Deployment</span>
+        <span>🌐 Languages: English · Tagalog · Bisaya</span>
+        <span>⚖️ Compliant with RA 10173 (Data Privacy Act)</span>
+        <span>📅 Revision: 2.0 (November 2026)</span>
+      </div>
+    </section>
+
+    <!-- Table of Contents -->
+    <nav class="toc-card avoid-break">
+      <h3>Quick Navigation / Talaan ng Nilalaman</h3>
+      <div class="toc-grid">
+        <a href="#section-1" class="toc-link">1. About the Health Kiosk</a>
+        <a href="#section-2" class="toc-link">2. Hardware Components & Layout</a>
+        <a href="#section-3" class="toc-link">3. Quick Start: Taking a Checkup</a>
+        <a href="#section-4" class="toc-link">4. Choosing an Assessment Mode</a>
+        <a href="#section-5" class="toc-link">5. Step-by-Step Sensor Guide</a>
+        <a href="#section-6" class="toc-link">6. Health Results & Classifications</a>
+        <a href="#section-7" class="toc-link">7. Citizen Accounts & Privacy</a>
+        <a href="#section-8" class="toc-link">8. BHW & Operator Procedures</a>
+        <a href="#section-9" class="toc-link">9. Troubleshooting Matrix</a>
+        <a href="#section-10" class="toc-link">10. Frequently Asked Questions</a>
+      </div>
+    </nav>
+
+    <!-- Section 1 -->
+    <section id="section-1" class="avoid-break">
+      <h2>1. About the Smart Health Kiosk</h2>
+      <p>
+        The <strong>Smart Barangay Health Monitoring Kiosk</strong> is an integrated digital health station engineered specifically for Philippine barangay health centers. It provides fast, non-invasive vital signs assessment and BMI computation, helping citizens track their cardiovascular and metabolic health while enabling community health workers to identify chronic risks early.
+      </p>
+      <p>
+        <strong>What the Kiosk Measures:</strong>
+      </p>
+      <ul>
+        <li><strong>Pulse Rate (❤️)</strong>: Resting heart rate measured in beats per minute (bpm).</li>
+        <li><strong>Blood Oxygen Saturation (🫁 SpO₂)</strong>: Percentage of oxygen carried in the blood.</li>
+        <li><strong>Body Surface Temperature (🌡️)</strong>: Infrared forehead temperature in degrees Celsius (°C).</li>
+        <li><strong>Body Weight (⚖️)</strong>: Weight in kilograms (kg) via 4 high-precision load cells.</li>
+        <li><strong>Height (📏)</strong>: Stature in centimeters (cm) measured ultrasonically.</li>
+        <li><strong>Body Mass Index (📊 BMI)</strong>: Weight-for-height nutritional classification (kg/m²).</li>
+        <li><strong>Blood Pressure (🩺 BP)</strong>: Systolic and Diastolic pressure measured in mmHg.</li>
+      </ul>
+    </section>
+
+    <!-- Section 2 -->
+    <section id="section-2" class="page-break-before">
+      <h2>2. Hardware Components & Layout</h2>
+      <p>
+        The kiosk integrates medical-grade screening sensors into a rugged, ergonomic floor-standing cabinet powered by a Raspberry Pi single-board computer and a responsive 7-inch touchscreen.
+      </p>
+
+      <div class="hardware-map">
+                    ┌───────────────────────────────┐
+                    │    HC-SR04 Height Sensor      │ (Overhead ultrasonic)
+                    └───────────────┬───────────────┘
+                                    │
+                                    ▼
+        ┌────────────────────────────────────────────────────────┐
+        │                                                        │
+        │   ┌────────────────────────────────────────────────┐   │
+        │   │                                                │   │
+        │   │           7-Inch Touchscreen Display           │   │
+        │   │                                                │   │
+        │   └────────────────────────────────────────────────┘   │
+        │                                                        │
+        │   [❤️ MAX30102]     [🌡️ MLX90614]     [📷 BP Webcam]  │
+        │   Pulse / SpO2       Infrared Temp      OCR Camera     │
+        │   Finger Clip        5 cm Sensor        & BP Monitor   │
+        │                                                        │
+        └───────────────────────────┬────────────────────────────┘
+                                    │
+                                    ▼
+                    ┌───────────────────────────────┐
+                    │   HX711 Weight Scale Platform │ (4x 50kg load cells)
+                    └───────────────────────────────┘
+      </div>
+
+      <div class="table-container avoid-break">
+        <table>
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Location</th>
+              <th>Function & Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>7" Touchscreen Display</strong></td>
+              <td>Center Console</td>
+              <td>User interaction, step-by-step guidance, touch keyboard, and results display.</td>
+            </tr>
+            <tr>
+              <td><strong>Pulse Oximeter (MAX30102)</strong></td>
+              <td>Finger Clip Station</td>
+              <td>Dual-wavelength photoplethysmography sensor for SpO₂ and heart pulse rate.</td>
+            </tr>
+            <tr>
+              <td><strong>Infrared Thermometer (MLX90614)</strong></td>
+              <td>Aperture on Console</td>
+              <td>Contactless thermopile sensor calibrated for 3–5 cm forehead readings.</td>
+            </tr>
+            <tr>
+              <td><strong>Ultrasonic Sensor (HC-SR04)</strong></td>
+              <td>Overhead Top Bracket</td>
+              <td>Measures clearance between ceiling bracket and the user's head.</td>
+            </tr>
+            <tr>
+              <td><strong>Digital Scale (HX711 + 4 Cells)</strong></td>
+              <td>Floor Base Platform</td>
+              <td>4-corner Wheatstone bridge measuring weight up to 200 kg.</td>
+            </tr>
+            <tr>
+              <td><strong>BP Monitor + Relay + Camera</strong></td>
+              <td>Arm Station Mount</td>
+              <td>Relay starts the cuff automatically; HD camera reads the digital display via OCR.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 3 -->
+    <section id="section-3" class="avoid-break">
+      <h2>3. Quick Start: Taking a Health Check</h2>
+      <p>
+        The kiosk welcomes all visitors with a clean, touch-friendly screen. You can begin checking your vitals in less than 10 seconds.
+      </p>
+
+      <div class="step-card">
+        <div class="step-card-header">
+          <div class="step-badge">A</div>
+          <div class="step-title-group">
+            <h3>Guest Mode (Anonymous) — <em>Simulan ang Pagsusuri</em></h3>
+            <div class="step-sensor-name">Recommended for fast walk-in community screenings</div>
+          </div>
+        </div>
+        <ol>
+          <li>Tap the large blue button: <strong>"Start Health Check"</strong> (no account required).</li>
+          <li>Choose your assessment mode (<strong>Automatic</strong> or <strong>Choose Readings</strong>).</li>
+          <li>Follow the visual cues on screen for each sensor.</li>
+          <li>Review your vital signs on the summary screen.</li>
+          <li><em>(Optional)</em> Select your age group and gender for anonymous public health statistics.</li>
+          <li>Tap <strong>"Done"</strong>. Your check is complete!</li>
+        </ol>
+      </div>
+
+      <div class="step-card">
+        <div class="step-card-header">
+          <div class="step-badge">B</div>
+          <div class="step-title-group">
+            <h3>Citizen Account Mode — <em>Mag-log In</em></h3>
+            <div class="step-sensor-name">Recommended for ongoing health tracking and BHW consultations</div>
+          </div>
+        </div>
+        <ol>
+          <li>Tap <strong>"Log In"</strong> on the welcome screen.</li>
+          <li>Enter your username and password using the on-screen touch keyboard.</li>
+          <li>Complete your health check.</li>
+          <li>Tap <strong>"Save Results"</strong> to store readings in your personal medical timeline.</li>
+          <li>Always tap <strong>"Logout"</strong> when finished. (Kiosk auto-logs out after 90 seconds of inactivity).</li>
+        </ol>
+      </div>
+
+      <div class="alert alert-info avoid-break">
+        <div class="alert-title">🌐 Language Selection / Pagpili ng Wika</div>
+        The kiosk interface supports three languages: <strong>English</strong>, <strong>Tagalog</strong>, and <strong>Bisaya</strong>. Tap the <strong>Language</strong> button in the upper corner of the welcome screen at any time to switch.
+      </div>
+    </section>
+
+    <!-- Section 4 -->
+    <section id="section-4" class="avoid-break">
+      <h2>4. Choosing an Assessment Mode</h2>
+      <p>Once you start, the kiosk prompts you to choose how your vitals will be checked:</p>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 20px 0;">
+        <div style="border: 2px solid var(--primary); border-radius: 12px; padding: 20px; background: #f0f7ff;">
+          <h3 style="margin-top: 0; color: var(--primary);">⚡ Automatic Check</h3>
+          <p style="font-size: 0.95rem;"><strong>Best for full health screening.</strong></p>
+          <p style="font-size: 0.9rem; color: var(--text-muted);">
+            Guides you through all 5 checks in sequence: Pulse/SpO₂ → Temperature → Weight → Height → Blood Pressure. Fully hands-free: automatically advances to the next check once stable data is collected.
+          </p>
+        </div>
+        <div style="border: 2px solid var(--border-dark); border-radius: 12px; padding: 20px; background: #ffffff;">
+          <h3 style="margin-top: 0; color: #374151;">☑ Choose Readings</h3>
+          <p style="font-size: 0.95rem;"><strong>Best if you only need specific vitals.</strong></p>
+          <p style="font-size: 0.9rem; color: var(--text-muted);">
+            Tap individual cards for the checks you want (e.g. only Blood Pressure or only Weight). Grey cards indicate sensors currently undergoing maintenance. Tap <em>See Results</em> when ready.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5 -->
+    <section id="section-5" class="page-break-before">
+      <h2>5. Step-by-Step Sensor Guide</h2>
+
+      <!-- Pulse -->
+      <div class="step-card avoid-break">
+        <div class="step-card-header">
+          <div class="step-badge">1</div>
+          <div class="step-title-group">
+            <h3>Heart Rate & Blood Oxygen (SpO₂)</h3>
+            <div class="step-sensor-name">Sensor: MAX30102 Optical Pulse Oximeter Clip</div>
+          </div>
+        </div>
+        <p>
+          <strong>Instruction:</strong> Insert your left or right index finger fully into the sensor clip with your fingernail facing upward and your fingertip resting over the red LED lens.
+        </p>
+        <div class="dos-donts-grid">
+          <div class="box-do">
+            <h4>✅ WHAT TO DO:</h4>
+            <ul>
+              <li>Rest your palm and arm flat on the counter.</li>
+              <li>Remain completely still and breathe normally.</li>
+              <li>Wait 10–15 seconds for the reading to stabilize.</li>
+            </ul>
+          </div>
+          <div class="box-dont">
+            <h4>❌ WHAT TO AVOID:</h4>
+            <ul>
+              <li>Do not wiggle, talk, or tap your feet.</li>
+              <li>Avoid heavy dark nail polish (use a clean finger).</li>
+              <li>Do not pull finger out before screen says "Done".</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Temp -->
+      <div class="step-card avoid-break">
+        <div class="step-card-header">
+          <div class="step-badge">2</div>
+          <div class="step-title-group">
+            <h3>Body Temperature (Non-Contact Infrared)</h3>
+            <div class="step-sensor-name">Sensor: MLX90614 Infrared Forehead Thermometer</div>
+          </div>
+        </div>
+        <p>
+          <strong>Instruction:</strong> Face the infrared sensor aperture on the console. Keep your forehead centered approximately <strong>3 to 5 cm (about 2 finger widths)</strong> away from the sensor.
+        </p>
+        <div class="dos-donts-grid">
+          <div class="box-do">
+            <h4>✅ WHAT TO DO:</h4>
+            <ul>
+              <li>Push bangs or hair away from forehead.</li>
+              <li>Remove glasses, face shields, or hats.</li>
+              <li>Hold steady for 2–3 seconds until beep sounds.</li>
+            </ul>
+          </div>
+          <div class="box-dont">
+            <h4>❌ WHAT TO AVOID:</h4>
+            <ul>
+              <li>Do not touch forehead directly to sensor opening.</li>
+              <li>Do not measure right after coming in from heavy rain or blazing heat; rest 3 minutes first.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Weight -->
+      <div class="step-card avoid-break">
+        <div class="step-card-header">
+          <div class="step-badge">3</div>
+          <div class="step-title-group">
+            <h3>Weight Measurement</h3>
+            <div class="step-sensor-name">Sensor: 4x 50kg Heavy-Duty Load Cells + HX711 Amplifier</div>
+          </div>
+        </div>
+        <p>
+          <strong>Instruction:</strong> Step onto the center of the weighing platform with both feet. Stand upright with weight distributed evenly.
+        </p>
+        <div class="dos-donts-grid">
+          <div class="box-do">
+            <h4>✅ WHAT TO DO:</h4>
+            <ul>
+              <li>Place both feet firmly on the platform.</li>
+              <li>Stand relaxed and look straight ahead.</li>
+              <li>Hold still for 3 seconds while scale settles.</li>
+            </ul>
+          </div>
+          <div class="box-dont">
+            <h4>❌ WHAT TO AVOID:</h4>
+            <ul>
+              <li>Do not lean against the kiosk frame or walls.</li>
+              <li>Do not hold someone's hand while measuring.</li>
+              <li>Remove heavy backpacks, jackets, and boots.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Height -->
+      <div class="step-card avoid-break">
+        <div class="step-card-header">
+          <div class="step-badge">4</div>
+          <div class="step-title-group">
+            <h3>Height Measurement</h3>
+            <div class="step-sensor-name">Sensor: HC-SR04 Ultrasonic Overhead Sensor</div>
+          </div>
+        </div>
+        <p>
+          <strong>Instruction:</strong> While standing on the base platform, stand tall and straight under the overhead sensor beam with heels together.
+        </p>
+        <div class="dos-donts-grid">
+          <div class="box-do">
+            <h4>✅ WHAT TO DO:</h4>
+            <ul>
+              <li>Look straight ahead at eye level.</li>
+              <li>Keep your back straight and shoulders relaxed.</li>
+              <li>Keep heels flat on the floor.</li>
+            </ul>
+          </div>
+          <div class="box-dont">
+            <h4>❌ WHAT TO AVOID:</h4>
+            <ul>
+              <li>Do not tiptoe or crouch down.</li>
+              <li>Do not look down at the floor or up at ceiling.</li>
+              <li>Remove high hats, beanies, or bulky hair buns.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- BP -->
+      <div class="step-card avoid-break">
+        <div class="step-card-header">
+          <div class="step-badge">5</div>
+          <div class="step-title-group">
+            <h3>Blood Pressure Measurement</h3>
+            <div class="step-sensor-name">Hardware: Digital BP Monitor + Camera OCR + Auto-Start Relay</div>
+          </div>
+        </div>
+        <p>
+          <strong>Instruction:</strong> Wrap the cuff snugly around your bare upper arm (preferably left arm) about 2 cm above the elbow crease. Face the monitor display directly towards the kiosk webcam.
+        </p>
+        <div class="dos-donts-grid">
+          <div class="box-do">
+            <h4>✅ WHAT TO DO:</h4>
+            <ul>
+              <li>Rest arm on the support bar at heart level.</li>
+              <li>Tap <strong>"Start BP"</strong> and wait for the cuff to inflate.</li>
+              <li>Keep completely quiet and motionless during deflation.</li>
+              <li>Verify the numbers on screen match the monitor.</li>
+            </ul>
+          </div>
+          <div class="box-dont">
+            <h4>❌ WHAT TO AVOID:</h4>
+            <ul>
+              <li>Do not talk or move your arm during measurement.</li>
+              <li>Do not place cuff over thick sleeves or sweaters.</li>
+              <li>Avoid coffee, energy drinks, or smoking 30 mins prior.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 6 -->
+    <section id="section-6" class="page-break-before">
+      <h2>6. Understanding Your Results & Health Classifications</h2>
+      <p>
+        The kiosk compares your readings against official Philippine Department of Health (DOH), Philippine Heart Association (PHA), and WHO clinical standards.
+      </p>
+
+      <div class="alert alert-warning avoid-break">
+        <div class="alert-title">⚠️ Color Code System</div>
+        <div><strong>🟢 Green (Normal):</strong> Healthy reference range. Keep up your active lifestyle!</div>
+        <div><strong>🟡 Yellow (Caution / Elevated):</strong> Borderline range. Lifestyle changes and periodic monitoring advised.</div>
+        <div><strong>🔴 Red (Attention Required):</strong> Elevated or critical range. Please consult a Barangay Health Worker or RHU doctor.</div>
+      </div>
+
+      <!-- BMI Table -->
+      <div class="avoid-break">
+        <h3>Body Mass Index (BMI) — WHO Asian-Pacific Standard</h3>
+        <p style="font-size: 0.9rem; color: var(--text-muted);">Calculated automatically from: Weight (kg) ÷ Height (m)²</p>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>BMI Range (kg/m²)</th>
+                <th>Classification</th>
+                <th>Status</th>
+                <th>Health Guidance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Less than 18.5</td>
+                <td><strong>Underweight</strong></td>
+                <td><span class="pill pill-yellow">Underweight</span></td>
+                <td>Nutrient-dense diet and caloric replenishment recommended.</td>
+              </tr>
+              <tr>
+                <td>18.5 – 24.9</td>
+                <td><strong>Normal Weight</strong></td>
+                <td><span class="pill pill-green">Normal</span></td>
+                <td>Healthy weight. Maintain balanced diet and active lifestyle.</td>
+              </tr>
+              <tr>
+                <td>25.0 – 29.9</td>
+                <td><strong>Overweight</strong></td>
+                <td><span class="pill pill-yellow">Overweight</span></td>
+                <td>Engage in daily physical activity and portion control.</td>
+              </tr>
+              <tr>
+                <td>30.0 – 34.9</td>
+                <td><strong>Obese Class I</strong></td>
+                <td><span class="pill pill-red">Obese I</span></td>
+                <td>Consult BHW for dietary counseling and activity planning.</td>
+              </tr>
+              <tr>
+                <td>35.0 – 39.9</td>
+                <td><strong>Obese Class II</strong></td>
+                <td><span class="pill pill-red">Obese II</span></td>
+                <td>Medical screening recommended for cardiovascular risk.</td>
+              </tr>
+              <tr>
+                <td>40.0 and above</td>
+                <td><strong>Obese Class III</strong></td>
+                <td><span class="pill pill-red">Obese III</span></td>
+                <td>Consult physician promptly for medical weight management.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- BP Table -->
+      <div class="avoid-break">
+        <h3>Blood Pressure (BP) — Philippine Heart Association (PHA)</h3>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Systolic (mmHg)</th>
+                <th>Diastolic (mmHg)</th>
+                <th>Classification</th>
+                <th>Status</th>
+                <th>Health Guidance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Less than 120</td>
+                <td>and Less than 80</td>
+                <td><strong>Normal</strong></td>
+                <td><span class="pill pill-green">Normal</span></td>
+                <td>Optimal blood pressure. Keep salt intake moderate.</td>
+              </tr>
+              <tr>
+                <td>120 – 129</td>
+                <td>and Less than 80</td>
+                <td><strong>Elevated</strong></td>
+                <td><span class="pill pill-yellow">Elevated</span></td>
+                <td>Lower dietary sodium; exercise regularly and re-test weekly.</td>
+              </tr>
+              <tr>
+                <td>130 – 139</td>
+                <td>or 80 – 89</td>
+                <td><strong>Stage 1 Hypertension</strong></td>
+                <td><span class="pill pill-yellow">Stage 1</span></td>
+                <td>Reduce salty/fatty foods; monitor and consult health center.</td>
+              </tr>
+              <tr>
+                <td>140 – 180</td>
+                <td>or 90 – 120</td>
+                <td><strong>Stage 2 Hypertension</strong></td>
+                <td><span class="pill pill-red">Stage 2</span></td>
+                <td>Clinical evaluation needed; see RHU doctor for management.</td>
+              </tr>
+              <tr>
+                <td>Higher than 180</td>
+                <td>or Higher than 120</td>
+                <td><strong>Hypertensive Crisis</strong></td>
+                <td><span class="pill pill-red">Critical</span></td>
+                <td><strong>Seek immediate emergency care at nearest clinic/hospital.</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Temp, Pulse, SpO2 Grid -->
+      <div class="avoid-break">
+        <h3>Body Temperature, Heart Rate & Blood Oxygen Reference</h3>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Vital Sign</th>
+                <th>Normal Range (🟢)</th>
+                <th>Caution Range (🟡)</th>
+                <th>Alert Range (🔴)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Temperature</strong></td>
+                <td>36.5 °C – 37.5 °C</td>
+                <td>35.0–36.4 °C (Low) / 37.6–38.0 °C (Mild Fever)</td>
+                <td>&lt; 35.0 °C (Hypothermia) / &gt; 38.0 °C (Fever)</td>
+              </tr>
+              <tr>
+                <td><strong>Pulse Rate</strong></td>
+                <td>60 – 100 bpm</td>
+                <td>&lt; 60 bpm (Bradycardia)</td>
+                <td>&gt; 100 bpm (Tachycardia / High)</td>
+              </tr>
+              <tr>
+                <td><strong>Blood Oxygen (SpO₂)</strong></td>
+                <td>95% – 100%</td>
+                <td>90% – 94% (Mild Hypoxia)</td>
+                <td>&lt; 90% (Moderate to Severe Hypoxia — Seek oxygen)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="alert alert-danger avoid-break">
+        <div class="alert-title">🚨 Clinical Screening Disclaimer</div>
+        The Smart Barangay Health Monitoring Kiosk is a community health screening tool and does not provide an official clinical diagnosis. If you feel unwell, have chest pain, breathing difficulty, or severe dizziness, please seek immediate medical attention from a certified healthcare professional.
+      </div>
+    </section>
+
+    <!-- Section 7 -->
+    <section id="section-7" class="page-break-before">
+      <h2>7. Citizen Accounts & Privacy</h2>
+      <p>
+        The kiosk is designed with strict adherence to the <strong>Philippine Data Privacy Act of 2012 (RA 10173)</strong>. Your personal data is confidential and safeguarded with enterprise-grade encryption.
+      </p>
+
+      <div class="step-card avoid-break">
+        <h3>Creating a Citizen Account (3 Easy Steps)</h3>
+        <p>Follow the progressive on-screen registration flow:</p>
+        <ul>
+          <li><strong>Step 1: Choose Username:</strong> Minimum 3 characters (e.g. <code>juan_delacruz</code>).</li>
+          <li><strong>Step 2: Password:</strong> Minimum 8 characters. Confirm your password.</li>
+          <li><strong>Step 3: Personal Profile:</strong> Enter your Full Name, Birthdate (DD MM YYYY), and Gender.</li>
+        </ul>
+        <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0;">
+          <em>Note:</em> An on-screen virtual keyboard appears automatically whenever a text field is selected.
+        </p>
+      </div>
+
+      <div class="avoid-break">
+        <h3>Managing Barangay Health Worker (BHW) Consent</h3>
+        <p>
+          Citizens maintain complete control over who can see their records:
+        </p>
+        <ul>
+          <li><strong>Consent OFF (Default):</strong> BHWs and nurses cannot see your health records on the web portal. Only you can view your history.</li>
+          <li><strong>Consent ON:</strong> You authorize licensed Barangay Health Workers to view your readings so they can provide medical guidance, track treatment progress, or prepare RHU doctor referrals.</li>
+          <li>You can toggle consent ON or OFF at any time from your Citizen Web Portal profile.</li>
+        </ul>
+      </div>
+
+      <div class="avoid-break">
+        <h3>Citizen Web Portal</h3>
+        <p>
+          Citizens can review historical health charts from home or smartphone at: <code>http://[barangay-kiosk-ip]:5000/citizen</code>. Log in using the same username and password you created at the kiosk.
+        </p>
+      </div>
+    </section>
+
+    <!-- Section 8 -->
+    <section id="section-8" class="page-break-before">
+      <h2>8. Barangay Health Worker (BHW) & Operator Manual</h2>
+
+      <div class="avoid-break">
+        <h3>Daily Opening & Startup Checklist</h3>
+        <ol>
+          <li><strong>Power On:</strong> Connect the 5V/3A USB-C power supply. Ensure the surge protector / UPS switch is ON.</li>
+          <li><strong>Automated Boot:</strong> The kiosk boots directly to the application. The system performs automatic self-diagnostics on all 5 sensors.</li>
+          <li><strong>Check Sensor Status:</strong> If any sensor shows a yellow warning banner, ensure cables are plugged in firmly.</li>
+          <li><strong>Hygiene Check:</strong> Ensure alcohol wipe containers and hand sanitizers are stocked beside the kiosk.</li>
+        </ol>
+      </div>
+
+      <div class="step-card avoid-break">
+        <h3>Infection Prevention & Sanitization Protocols</h3>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Area / Component</th>
+                <th>Sanitizing Solution</th>
+                <th>Frequency</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Pulse Oximeter Finger Clip</strong></td>
+                <td>70% Isopropyl Alcohol Wipe</td>
+                <td><strong>After every single citizen</strong> (Allow 15s to dry).</td>
+              </tr>
+              <tr>
+                <td><strong>Scale Platform Base</strong></td>
+                <td>Mild Disinfectant Wipe / Spray</td>
+                <td>Twice daily or whenever visibly dusty/soiled.</td>
+              </tr>
+              <tr>
+                <td><strong>BP Arm Cuff</strong></td>
+                <td>Disinfectant Wipe (Fabric safe)</td>
+                <td>Wipe exterior cuff surface after each use.</td>
+              </tr>
+              <tr>
+                <td><strong>7" Touchscreen Glass</strong></td>
+                <td>Microfiber cloth dampened with 70% alcohol</td>
+                <td>Clean at start and close of shift. <em>Never spray screen directly!</em></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="avoid-break">
+        <h3>Offline-First Cloud Synchronization</h3>
+        <p>
+          The kiosk operates fully even during barangay internet outages:
+        </p>
+        <ul>
+          <li>All readings are saved immediately to local encrypted SQLite storage (<code>kiosk_data.db</code>).</li>
+          <li>When internet or local network connectivity is restored, records automatically sync to the barangay cloud database.</li>
+          <li>No data is lost during power interruptions.</li>
+        </ul>
+      </div>
+
+      <div class="avoid-break">
+        <h3>Technician Menu & Calibration (⚙)</h3>
+        <p>
+          Accessing diagnostic and calibration tools:
+        </p>
+        <ol>
+          <li>Tap the small <strong>⚙ (Gear)</strong> icon at the bottom-left of the Welcome Screen.</li>
+          <li>Enter the Master Security PIN: <strong><code>1234</code></strong> (Default).</li>
+          <li>Tap <strong>Check Sensors</strong> to probe live hardware communication.</li>
+          <li>Tap <strong>Weight Wizard</strong> to tare zero the scale or fit test weights.</li>
+          <li>Refer to <code>docs/calibration_manual.md</code> for complete technical calibration steps.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Section 9 -->
+    <section id="section-9" class="page-break-before">
+      <h2>9. Troubleshooting Matrix</h2>
+      <div class="table-container avoid-break">
+        <table>
+          <thead>
+            <tr>
+              <th>Observed Symptom</th>
+              <th>Probable Cause</th>
+              <th>Corrective Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>"No finger" or "Weak signal"</strong></td>
+              <td>Fingertip not inserted deeply, or cold hands.</td>
+              <td>Slide index finger all the way to end of clip. Rub hands together to improve circulation.</td>
+            </tr>
+            <tr>
+              <td><strong>"Motion - hold still"</strong></td>
+              <td>User spoke or moved hand during 15s read.</td>
+              <td>Rest hand flat on console. Sit quietly and avoid speaking.</td>
+            </tr>
+            <tr>
+              <td><strong>Scale shows "Not Calibrated"</strong></td>
+              <td>Scale moved or zero tare drifted.</td>
+              <td>Have BHW open Calibration (⚙) and tap <em>Zero Scale</em> with platform empty.</td>
+            </tr>
+            <tr>
+              <td><strong>"Both feet on the scale"</strong></td>
+              <td>Citizen shifting weight or leaning on frame.</td>
+              <td>Stand upright with weight balanced evenly on both feet.</td>
+            </tr>
+            <tr>
+              <td><strong>"Move monitor until 3 rows fit"</strong></td>
+              <td>BP monitor not aligned with camera viewfinder.</td>
+              <td>Position BP screen upright directly facing camera until green alignment boxes appear.</td>
+            </tr>
+            <tr>
+              <td><strong>BP read ends with "No reading"</strong></td>
+              <td>Loose cuff or glare from bright sunlight.</td>
+              <td>Fasten cuff snugly 2 cm above elbow. Shade monitor from direct sunlight.</td>
+            </tr>
+            <tr>
+              <td><strong>Height shows abnormal value</strong></td>
+              <td>Citizen standing off-center or bulky hair bun.</td>
+              <td>Stand directly under ultrasonic cone; remove high hats and hair accessories.</td>
+            </tr>
+            <tr>
+              <td><strong>Screen says "SIMULATION"</strong></td>
+              <td>System running in test development mode.</td>
+              <td>Ensure <code>SIMULATE_SENSORS=0</code> in <code>.env</code> file and restart app.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 10 -->
+    <section id="section-10" class="avoid-break">
+      <h2>10. Frequently Asked Questions (FAQ)</h2>
+      <div style="margin-top: 16px;">
+        <p><strong>Q1: Is there a fee to use the health kiosk?</strong><br>
+        A: No. The kiosk is a public health service provided free of charge by the Barangay Local Government Unit (BLGU).</p>
+
+        <p><strong>Q2: Do I have to create an account?</strong><br>
+        A: No. You can tap <em>"Start Health Check"</em> for an anonymous guest reading in under 2 minutes.</p>
+
+        <p><strong>Q3: How long does a full checkup take?</strong><br>
+        A: An automatic sequence of all vital signs takes approximately 90 to 120 seconds.</p>
+
+        <p><strong>Q4: Can senior citizens or pregnant women use the kiosk?</strong><br>
+        A: Yes. All sensors are passive and safe (infrared optical, non-contact thermopile, ultrasonic, and standard arm cuff). BHWs can assist seniors with mobility.</p>
+
+        <p><strong>Q5: What should I do if my blood pressure is in the red zone?</strong><br>
+        A: Rest quietly for 5 minutes and repeat the measurement. If blood pressure remains high (&gt;140/90 or &gt;180/120), notify the attending Barangay Health Worker immediately for referral to the doctor.</p>
+      </div>
+
+      <div style="margin-top: 32px; border-top: 1px solid var(--border); padding-top: 16px; font-size: 0.85rem; color: #6b7280; text-align: center;">
+        Smart Barangay Health Monitoring Kiosk · Built with Python & CustomTkinter on Raspberry Pi<br>
+        Department of Health / RHU Community Health Informatics Project
+      </div>
+    </section>
+
+  </main>
+
+</body>
+</html>

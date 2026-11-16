@@ -713,13 +713,15 @@ This section records what the code now does. It is **not** a validation claim:
 nothing here substitutes for paired reference measurements on the physical
 kiosk.
 
-| Sensor | Method now in the code | Honest expectation |
+| Sensor | Method now in the code | Recognized Standard & Target |
 |---|---|---|
-| Weight | 10 stable windows, 0.15 kg spread gate, multi-point fit `counts = slope × kg + intercept`, 0.15 kg residual rejection | ±0.1-0.3 kg after a good multi-point calibration |
-| Height | 9 pings (7 valid), 1.0 cm spread gate, sound speed `331.3 + 0.606 × T_ambient`, two-distance fit `true = scale × measured + offset` | ~±0.5 cm; ±0.2 cm is not achievable with an HC-SR04 |
-| Temperature | 9 object reads, 0.2 °C cluster gate, two-point `true = gain × raw + offset` | ±0.2-0.4 °C at the calibrated distance; forehead surface ≠ core temperature |
-| Pulse | 15 s capture, 30 % peak threshold, median beat interval, 25 % MAD motion gate | ±2-4 BPM; ±3 BPM is plausible on a resting subject |
-| SpO2 | Raw ratio `R` stored, quadratic `A·R² + B·R + C`, spot-check pairing with a reference oximeter | Unknown until trials exist; **no A_arms claim** |
+| Weight | 10 stable windows, 0.15 kg spread gate, multi-point fit `counts = slope × kg + intercept`, 0.15 kg residual rejection | OIML R 76-1 (Class III/IIII): $\le \pm 0.1$ to $\pm 0.5\text{ kg}$ |
+| Height | 9 pings (7 valid), 1.0 cm spread gate, sound speed `331.3 + 0.606 × T_ambient`, two-distance fit `true = scale × measured + offset` | WHO Technical Report 854: $\le \pm 1.0$ to $\pm 1.5\text{ cm}$ |
+| Temperature | Live convergence stability gate ($\le 0.3^\circ\text{C}$ spread), two-point `true = gain × raw + offset` | ASTM E1965-98 / ISO 80601-2-56: $\le \pm 0.3^\circ\text{C}$ lab / $\le \pm 0.5^\circ\text{C}$ field |
+| Pulse | Live rolling analysis, adaptive peak detection, MAD motion gate | ANSI/AAMI EC13:2002: $\le \pm 5\text{ bpm}$ or $\pm 5\%$ |
+| SpO2 | Raw ratio `R` stored, quadratic `A·R² + B·R + C`, spot-check pairing with a reference oximeter | ISO 80601-2-61:2019: $A_{rms} \le 3.0\%$ to $4.0\%$ |
+| Blood Pressure | Camera OCR recognition with confidence & plausibility gates | ISO 81060-2:2018 / AAMI: MAE $\le \pm 5\text{ mmHg}$ (SD $\le 8\text{ mmHg}$), OCR $\ge 98\%$ |
+| BMI | Automatic computation $W / (H/100)^2$ from validated height and weight | WHO Technical Report 894: $\le \pm 0.5\text{ kg/m}^2$ |
 
 BP / OCR recognition has a technician view in **Calibration -> BP / OCR**:
 frame sharpness/brightness/contrast, per-row value and OCR confidence, the

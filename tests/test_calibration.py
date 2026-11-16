@@ -66,6 +66,7 @@ try:
     assert sim.calibrate_weight(20.0) is None
     assert sim.calibrate_height(170.0) is None
     assert sim.calibrate_temperature(37.0) is None
+    assert sim.calibrate_temperature_points([(36.0, 37.0)]) is None
     assert sim.calibrate_weight_points([(20.0, 1.0), (40.0, 2.0)]) is None
     assert sim.calibrate_height_points([(60.0, 60.0), (120.0, 120.0)]) is None
     assert sim.calibrate_temperature_points([(30.0, 31.0), (36.0, 37.0)]) is None
@@ -162,6 +163,14 @@ try:
     # ---- temperature: reads 1 C low -> offset +1
     sm.mlx = types.SimpleNamespace(object_temperature=36.0)
     assert sm.calibrate_temperature(37.0) == 1.0
+
+    # Recalibrating with an existing non-zero offset must not double-count
+    assert sm.calibrate_temperature(37.5) == 1.5
+    assert Config.TEMPERATURE_OFFSET == 1.5
+
+    # 1-point calibrate_temperature_points
+    res = sm.calibrate_temperature_points([(36.0, 37.0)])
+    assert res is not None and res['points'] == 1 and res['offset'] == 1.0
 
     # ---- persistence round-trip (survives reboot)
     vals = dotenv_values(tmp.name)

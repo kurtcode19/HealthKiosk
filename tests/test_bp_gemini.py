@@ -8,10 +8,14 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bp_gemini import (
     extract_bp,
+    gemini_cooldown_remaining,
+    reset_gemini_cooldown,
     strip_markdown_fences,
     validate_bp_reading,
 )
@@ -235,6 +239,28 @@ class TestExtractBPPipeline(unittest.TestCase):
         self.assertEqual(res["systolic"], 120)
         self.assertEqual(res["diastolic"], 80)
         self.assertEqual(res["pulse"], 72)
+
+    @patch("google.generativeai.GenerativeModel")
+    @patch("google.generativeai.configure")
+    def test_quota_error_triggers_cooldown(self, mock_configure, mock_model_cls):
+        reset_gemini_cooldown()
+        mock_model_instance = MagicMock()
+        mock_model_instance.generate_content.side_effect = Exception("429 RESOURCE_EXHAUSTED: quota exceeded, retry in 10s")
+        mock_model_cls.return_value = mock_model_instance
+
+        frame = np.zeros((100, 100, 3), dtype=np.uint8)
+        res = extract_bp(frame, api_key="fake-test-key")
+        self.assertEqual(res["status"], "failed")
+        self.assertTrue(res.get("quota"))
+        self.assertGreater(gemini_cooldown_remaining(), 5.0)
+
+        # Subsequent call skips calling model while cooldown is active
+        mock_model_instance.generate_content.reset_mock()
+        res2 = extract_bp(frame, api_key="fake-test-key")
+        self.assertEqual(res2["status"], "failed")
+        self.assertTrue(res2.get("quota"))
+        mock_model_instance.generate_content.assert_not_called()
+        reset_gemini_cooldown()
 
 
 class TestCLIExecution(unittest.TestCase):

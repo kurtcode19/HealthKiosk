@@ -142,5 +142,13 @@ assert 'Withheld' in alerts or 'Guest' in alerts
 print_rep = c.get('/api/bhw/reports?type=summary&format=print', headers=bhw)
 assert print_rep.status_code == 200 and '<table' in print_rep.get_data(as_text=True)
 
+# kiosk queries citizen user created on web
+r = c.get('/api/kiosk/user/carl', headers={'X-API-Key': 'test-api-key'})
+assert r.status_code == 200
+u = r.get_json()['user']
+assert u['username'] == 'carl' and 'password_hash' in u
+assert c.get('/api/kiosk/user/carl', headers={'X-API-Key': 'wrong'}).status_code == 401
+assert c.get('/api/kiosk/user/nonexistent', headers={'X-API-Key': 'test-api-key'}).status_code == 404
+
 os.remove(TEST_DB)
 print('test_api OK')

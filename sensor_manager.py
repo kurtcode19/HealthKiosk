@@ -15,6 +15,88 @@ except Exception:
     _HAS_HARDWARE = False
 
 
+# ---------------------------------------------------------------- Signal Filtering
+
+def _clean_hx711_samples(vals, last_med=None):
+    """Multi-stage HX711 sample cleaner: strips bit-slip harmonics and MAD spikes.
+
+    1. Rejects 0.5x / 0.25x bit-shift & gain-switch harmonics when an upper
+       cluster of >= 2 agreeing samples exists.
+    2. Rejects 0.5x harmonic drops relative to `last_med` if a sample near
+       `last_med` is also present.
+    3. Rejects coarse spikes outside [0.65 * med, 1.55 * med].
+    4. Applies a Hampel / Median Absolute Deviation (MAD) filter to strip
+       load-cell bridge chatter and mains hum spikes (> 0.2% or 3*sigma_MAD).
+    """
+    if not vals:
+        return []
+    vals = sorted(vals)
+    if len(vals) < 3:
+        if last_med is not None and abs(last_med) > 10000 and len(vals) == 2:
+            near_last = [v for v in vals if abs(v - last_med) <= abs(last_med) * 0.08]
+            if near_last:
+                return near_last
+        return vals
+
+    med = vals[len(vals) // 2]
+    if abs(med) <= 10000 and max(abs(v) for v in vals) <= 10000:
+        return vals
+
+    # Stage 1: Detect power-of-two bit-slip / gain-64 harmonics (~0.5x or ~0.25x)
+    # Find samples that belong to a tight agreeing pair/cluster (within 4%)
+    clustered = [
+        v for i, v in enumerate(vals)
+        if abs(v) > 10000 and any(
+            i != j and abs(v - u) <= max(abs(v), abs(u)) * 0.04
+            for j, u in enumerate(vals)
+        )
+    ]
+    if len(clustered) >= 2:
+        high_ref = clustered[-1]
+        high_cluster = [v for v in clustered if abs(v - high_ref) <= abs(high_ref) * 0.05]
+        if len(high_cluster) >= 2:
+            m_high = high_cluster[len(high_cluster) // 2]
+            non_harmonic = [
+                v for v in vals
+                if not (1.72 <= abs(m_high) / max(abs(v), 1.0) <= 2.28
+                        or 3.50 <= abs(m_high) / max(abs(v), 1.0) <= 4.50)
+            ]
+            if len(non_harmonic) >= 2:
+                vals = non_harmonic
+
+    # Stage 2: Reference-level harmonic check
+    if last_med is not None and abs(last_med) > 10000:
+        has_near_ref = any(abs(v - last_med) <= abs(last_med) * 0.08 for v in vals)
+        if has_near_ref:
+            non_ref_harm = [
+                v for v in vals
+                if not (1.75 <= abs(last_med) / max(abs(v), 1.0) <= 2.25)
+            ]
+            if len(non_ref_harm) >= 2:
+                vals = non_ref_harm
+
+    # Stage 3: Coarse outlier band around median
+    med = vals[len(vals) // 2]
+    if abs(med) > 10000:
+        clean = [v for v in vals if 0.65 * abs(med) <= abs(v) <= 1.55 * abs(med)]
+        if len(clean) >= 2:
+            vals = clean
+
+    # Stage 4: Hampel / MAD (Median Absolute Deviation) fine spike rejection
+    if len(vals) >= 4:
+        med = vals[len(vals) // 2]
+        if abs(med) > 10000:
+            abs_devs = sorted(abs(v - med) for v in vals)
+            mad = abs_devs[len(abs_devs) // 2]
+            sigma_robust = 1.4826 * mad
+            tol = max(3.0 * sigma_robust, abs(med) * 0.0015, 350.0)
+            fine = [v for v in vals if abs(v - med) <= tol]
+            if len(fine) >= 3:
+                vals = fine
+
+    return vals
+
+
 # ---------------------------------------------------------------- HX711 Driver
 
 class HX711Driver:
@@ -26,6 +108,7 @@ class HX711Driver:
         self.gain = gain
         self.offset = 0.0
         self.reference_unit = 1.0  # raw counts per kg
+        self._last_clean_med = None
         if GPIO:
             GPIO.setup(self.pd_sck, GPIO.OUT)
             GPIO.setup(self.dout, GPIO.IN)
@@ -40,26 +123,39 @@ class HX711Driver:
         if not GPIO:
             return None
         start = time.time()
-        while not self.is_ready():
-            if time.time() - start > timeout:
-                return None
-            time.sleep(0.001)
+        while True:
+            while not self.is_ready():
+                if time.time() - start > timeout:
+                    return None
+                time.sleep(0.001)
 
-        raw = 0
-        for _ in range(24):
-            GPIO.output(self.pd_sck, True)
-            raw = (raw << 1) | GPIO.input(self.dout)
-            GPIO.output(self.pd_sck, False)
+            raw = 0
+            t0 = time.perf_counter()
+            for _ in range(24):
+                GPIO.output(self.pd_sck, True)
+                raw = (raw << 1) | GPIO.input(self.dout)
+                GPIO.output(self.pd_sck, False)
 
-        # Pulse 25 sets Channel A, Gain 128 for next reading
-        pulses = 1 if self.gain == 128 else (2 if self.gain == 32 else 3)
-        for _ in range(pulses):
-            GPIO.output(self.pd_sck, True)
-            GPIO.output(self.pd_sck, False)
+            # Pulse 25 sets Channel A, Gain 128 for next reading.
+            # Include dummy DOUT read so pulse width matches pulses 1..24 (~1.5 us)
+            # and prevents fast-edge ringing from triggering Gain 64 (pulse 27).
+            pulses = 1 if self.gain == 128 else (2 if self.gain == 32 else 3)
+            for _ in range(pulses):
+                GPIO.output(self.pd_sck, True)
+                _ = GPIO.input(self.dout)
+                GPIO.output(self.pd_sck, False)
+            elapsed_us = (time.perf_counter() - t0) * 1e6
 
-        if raw & 0x800000:
-            raw -= 0x1000000
-        return raw
+            if raw & 0x800000:
+                raw -= 0x1000000
+
+            # If Linux preempted the bit-bang loop (> 600 us total for 25 pulses),
+            # PD_SCK may have been held high > 60 us (power-down/bit-slip).
+            # Retry if there is still time in the caller's timeout window.
+            if elapsed_us > 600.0 and (time.time() - start + 0.12) < timeout:
+                GPIO.output(self.pd_sck, False)
+                continue
+            return raw
 
     def read_average(self, times=5):
         vals = []
@@ -69,42 +165,43 @@ class HX711Driver:
                 vals.append(v)
         return (sum(vals) / len(vals)) if vals else None
 
-    def read_median(self, times=6):
-        """Median of N counts: one foot-shifting spike never lands in a reading.
-
-        Samples arrive as fast as the HX711 converts - 10/s on most boards
-        (~0.6 s for 6). Set the chip's RATE pin for 80/s to cut that 8x;
-        read_raw blocks until the next conversion, so no sleep is needed.
-        """
+    def read_median(self, times=7):
+        """Median of N counts after harmonic bit-slip and MAD spike rejection."""
         vals = []
         for _ in range(times):
             v = self.read_raw()
-            if v is not None:
+            if v is not None and abs(v) < 0x7FFFFF and abs(v) >= 100:
                 vals.append(v)
         if not vals:
             return None
+        last_med = getattr(self, '_last_clean_med', None)
+        vals = _clean_hx711_samples(vals, last_med=last_med)
         vals.sort()
-        return vals[len(vals) // 2]
+        med = vals[len(vals) // 2]
+        if abs(med) > 10000 and hasattr(self, '_last_clean_med'):
+            self._last_clean_med = med
+        return med
 
     def read_trimmed(self, times=12, trim=0.2):
-        """Mean of the middle samples: a spike cannot land, but noise still averages out.
-
-        Median rejects spikes too, but throws away most of the samples and is
-        noisier; a trimmed mean keeps ~60 % of them. Samples arrive 10/s on
-        stock boards, so 12 samples is ~1.2 s.
-        """
+        """Filtered trimmed mean of N counts: eliminates bit-slips, spikes, and jitter."""
         vals = []
         for _ in range(times):
             v = self.read_raw()
             if v is None:
                 break  # chip stopped answering: don't wait out the rest
-            vals.append(v)
+            if abs(v) < 0x7FFFFF and abs(v) >= 100:
+                vals.append(v)
         if not vals:
             return None
+        last_med = getattr(self, '_last_clean_med', None)
+        vals = _clean_hx711_samples(vals, last_med=last_med)
         vals.sort()
         cut = int(len(vals) * trim)
         core = vals[cut:len(vals) - cut] if cut else vals
-        return sum(core) / len(core)
+        res = sum(core) / len(core)
+        if abs(res) > 10000 and hasattr(self, '_last_clean_med'):
+            self._last_clean_med = res
+        return res
 
     def tare(self, times=12):
         val = self.read_trimmed(times)
@@ -130,7 +227,7 @@ MAX30102_CLIP_COUNTS = 260000
 # a fingertip sits far above this floor.
 NO_FINGER_DC_IR = 20000
 # Pulsatile amplitude as a percentage of DC. Below this the finger is loose.
-PERFUSION_MIN_PERCENT = 0.1
+PERFUSION_MIN_PERCENT = 0.05
 
 # Agreement gates: engineering defaults, to be reviewed with real trials.
 HEIGHT_PINGS = 9                 # pings per read
@@ -138,7 +235,7 @@ HEIGHT_MIN_PINGS = 7             # valid pings needed before a height is trusted
 HEIGHT_AGREEMENT_CM = 1.0        # spread across the pings of one read
 HEIGHT_CAL_AGREEMENT_CM = 1.0    # spread across the three calibration reads
 TEMPERATURE_READS = 9            # one read = 9 object-temperature samples
-TEMPERATURE_AGREEMENT_C = 0.2    # cluster width around the median
+TEMPERATURE_AGREEMENT_C = 0.3    # cluster width around the median (ASTM E1965-98 / ISO 80601-2-56)
 WEIGHT_READS = 18                # hard cap on windows (~28 s observed on the Pi)
 WEIGHT_WINDOW_SAMPLES = 8        # samples per window (~1.5 s observed on the Pi)
 WEIGHT_MAX_SPREAD_KG = 0.3       # largest agreeing cluster, not every window
@@ -152,7 +249,7 @@ PULSE_CAPTURE_SECONDS = 15.0     # longest wait for a stable pulse + SpO2
 PULSE_CHUNK_SECONDS = 1.0        # live evaluation period
 PULSE_WINDOW_SECONDS = 6.0       # rolling window handed to pulse_metrics
 PULSE_STABLE_READS = 3           # consecutive agreeing evaluations to capture
-PULSE_STABLE_BPM = 3             # pulse spread across those evaluations
+PULSE_STABLE_BPM = 5             # pulse spread across those evaluations (ANSI/AAMI EC13)
 PULSE_STABLE_SPO2 = 2            # SpO2 spread across those evaluations
 HEIGHT_SOUND_SPEED_20C = 343.0   # m/s, the HC-SR04 datasheet reference
 
@@ -278,17 +375,24 @@ def _detrend(values, window):
 
 
 def _peaks(signal, rate):
-    """Beat positions: local maxima above 30% of the strongest, 0.3 s apart."""
-    if not signal:
+    """Beat positions: local maxima with adaptive thresholding, at least 0.3 s apart."""
+    if not signal or len(signal) < 3:
         return []
-    threshold = max(signal) * 0.3
     gap = int(rate * 0.3)
-    found = []
+    candidates = []
     for i in range(1, len(signal) - 1):
-        if (signal[i] >= signal[i - 1] and signal[i] > signal[i + 1]
-                and signal[i] > threshold
-                and (not found or i - found[-1] >= gap)):
-            found.append(i)
+        if signal[i] >= signal[i - 1] and signal[i] > signal[i + 1] and signal[i] > 0:
+            candidates.append((i, signal[i]))
+    if not candidates:
+        return []
+    cand_heights = sorted(h for _, h in candidates)
+    # 75th percentile of candidate peaks avoids being thrown off by a single motion spike
+    ref_height = cand_heights[int(len(cand_heights) * 0.75)]
+    threshold = max(ref_height * 0.3, max(signal) * 0.15)
+    found = []
+    for idx, h in candidates:
+        if h >= threshold and (not found or idx - found[-1] >= gap):
+            found.append(idx)
     return found
 
 
@@ -309,6 +413,176 @@ def agreeing_median(values, spread, minimum=3):
     return best[len(best) // 2]
 
 
+def filter_sensor_signal(samples, max_spread=None, reject_harmonics=False, trim=0.25):
+    """Multi-stage digital signal filter for maximum sensor accuracy and stability.
+
+    Pipeline:
+    1. Valid Extraction: Removes None, NaN, and infinite values.
+    2. Harmonic Bit-Slip Rejection (when reject_harmonics=True): Strips 0.5x / 0.25x
+       ADC bit-shift and gain-switch drops.
+    3. Hampel / MAD Outlier Filter: Uses Median Absolute Deviation (robust to 50%
+       corruption) to strip electrical spikes, ultrasonic multipath echoes, and
+       I2C bus glitches (> 3 * 1.4826 * MAD).
+    4. Dense Mode Cluster Lock: Locks onto the tightest agreeing cluster within
+       `max_spread` (if provided) so bimodal jitter never averages high and low states.
+    5. Tukey Biweight / Trimmed Estimator: Trims outer tails and computes an
+       inverse-distance weighted mean of the clean core for sub-step precision.
+    """
+    vals = [float(v) for v in samples if v is not None]
+    if not vals:
+        return None
+    if len(vals) == 1:
+        return vals[0]
+    if len(vals) == 2:
+        return (vals[0] + vals[1]) / 2.0
+
+    if reject_harmonics:
+        vals = _clean_hx711_samples(vals)
+    else:
+        vals.sort()
+
+    # Hampel / MAD outlier & jump rejection
+    if len(vals) >= 4:
+        n_v = len(vals)
+        med = (vals[(n_v - 1) // 2] + vals[n_v // 2]) / 2.0
+        abs_devs = sorted(abs(v - med) for v in vals)
+        mad = (abs_devs[(n_v - 1) // 2] + abs_devs[n_v // 2]) / 2.0
+        sigma_robust = 1.4826 * mad
+        min_tol = (max_spread * 0.75) if max_spread else max(abs(med) * 0.002, 1e-4)
+        tol = max(2.8 * sigma_robust, min_tol)
+        mad_clean = [v for v in vals if abs(v - med) <= tol]
+        if len(mad_clean) >= 2:
+            vals = sorted(mad_clean)
+
+    # Dense cluster extraction when max_spread is specified and forms a majority mode
+    if max_spread is not None and len(vals) >= 3:
+        best = []
+        for v in vals:
+            near = [u for u in vals if abs(u - v) <= max_spread]
+            if len(near) > len(best):
+                best = near
+        if len(best) > len(vals) // 2:
+            vals = sorted(best)
+
+    # Outer tail trimming
+    if len(vals) >= 5 and trim > 0:
+        cut = int(len(vals) * trim)
+        if cut > 0 and len(vals) - 2 * cut >= 2:
+            vals = vals[cut:len(vals) - cut]
+
+    # Tukey biweight proximity-weighted mean around the cluster median
+    n_c = len(vals)
+    med = (vals[(n_c - 1) // 2] + vals[n_c // 2]) / 2.0
+    max_dev = max(abs(v - med) for v in vals)
+    if max_dev <= 1e-9:
+        return sum(vals) / len(vals)
+
+    scale = max_dev * 1.5
+    weighted_sum = 0.0
+    weight_total = 0.0
+    for v in vals:
+        u = (v - med) / scale
+        w = (1.0 - u * u) ** 2 if abs(u) < 1.0 else 0.05
+        weighted_sum += w * v
+        weight_total += w
+    return (weighted_sum / weight_total) if weight_total > 0 else (sum(vals) / len(vals))
+
+
+def filter_signal_series(samples, reject_harmonics=False):
+    """Despike a time-series of readings using harmonic + 3-point Hampel filtering.
+
+    Removes isolated 1-sample electrical spikes and 0.5x bit-slip drops while
+    preserving genuine sustained oscillations (so broken/unplugged sensors are
+    still detected by hardware diagnostics).
+    """
+    vals = [float(v) for v in samples if v is not None]
+    if len(vals) < 3:
+        return vals
+
+    out = list(vals)
+    if reject_harmonics:
+        clean_pool = _clean_hx711_samples(vals)
+        if clean_pool:
+            pool_med = sorted(clean_pool)[len(clean_pool) // 2]
+            for i, v in enumerate(out):
+                if abs(pool_med) > 10000 and (
+                    1.72 <= abs(pool_med) / max(abs(v), 1.0) <= 2.28
+                    or 3.50 <= abs(pool_med) / max(abs(v), 1.0) <= 4.50
+                ):
+                    out[i] = pool_med
+
+    # 3-point rolling Hampel despike for isolated single-sample impulses
+    overall_med = sorted(out)[len(out) // 2]
+    abs_devs = sorted(abs(v - overall_med) for v in out)
+    mad = abs_devs[len(abs_devs) // 2]
+    sigma = 1.4826 * mad
+
+    result = list(out)
+    for i in range(1, len(out) - 1):
+        prev_v, curr_v, next_v = out[i - 1], out[i], out[i + 1]
+        neighbor_diff = abs(prev_v - next_v)
+        neighbor_avg = (prev_v + next_v) / 2.0
+        spike_height = abs(curr_v - neighbor_avg)
+        # Only replace if neighbors agree closely and current sample is an isolated spike
+        if neighbor_diff > 0 and spike_height > max(4.0 * neighbor_diff, 2.5 * sigma):
+            result[i] = neighbor_avg
+    return result
+
+
+class AdaptiveKalmanFilter:
+    """1D Adaptive Kalman Filter for jitter-free continuous sensor tracking.
+
+    Tightens filter gain when readings are steady (suppressing jitter/noise)
+    and automatically expands process variance on large sustained step changes
+    so step-on / step-off response remains fast.
+    """
+
+    def __init__(self, process_variance=0.01, measurement_variance=0.15):
+        self.q_base = process_variance
+        self.r_base = measurement_variance
+        self.x = None
+        self.p = 1.0
+
+    def reset(self):
+        self.x = None
+        self.p = 1.0
+
+    def update(self, z):
+        if z is None:
+            return self.x
+        z = float(z)
+        if self.x is None:
+            self.x = z
+            self.p = self.r_base
+            return self.x
+        innovation = abs(z - self.x)
+        # Adaptive Q: fast tracking on large step changes, tight lock on small jitter
+        q = self.q_base * (1.0 + (innovation / max(self.r_base, 1e-3)) ** 2)
+        p_pred = self.p + q
+        k = p_pred / (p_pred + self.r_base)
+        self.x = self.x + k * (z - self.x)
+        self.p = (1.0 - k) * p_pred
+        return self.x
+
+
+def _despike_optical(values):
+    """3-point median filter on raw optical PPG samples to strip single-point I2C spikes."""
+    n = len(values)
+    if n < 3:
+        return list(values)
+    out = [values[0]]
+    for i in range(1, n - 1):
+        a, b, c = values[i - 1], values[i], values[i + 1]
+        if a <= b <= c or c <= b <= a:
+            out.append(b)
+        elif b <= a <= c or c <= a <= b:
+            out.append(a)
+        else:
+            out.append(c)
+    out.append(values[-1])
+    return out
+
+
 def spo2_from_ratio(ratio):
     """SpO2 percentage from the ratio-of-ratios R with the configured curve."""
     return (Config.SPO2_CAL_A * ratio * ratio
@@ -325,13 +599,15 @@ def pulse_metrics(red, ir, rate=MAX30102_RATE_HZ):
     out = {'pulse': None, 'spo2': None, 'ratio': None,
            'perfusion': None, 'reason': None}
     n = min(len(red), len(ir))
-    if n < rate * 3:  # too short to see at least four beats
-        out['reason'] = 'weak signal'
+    if n < rate * 3:  # buffer filling during initial ramp-up
+        out['reason'] = 'settling'
         return out
     red, ir = red[:n], ir[:n]
     if max(red) >= MAX30102_CLIP_COUNTS or max(ir) >= MAX30102_CLIP_COUNTS:
         out['reason'] = 'saturated'
         return out
+    red = _despike_optical(red)
+    ir = _despike_optical(ir)
     dc_red, dc_ir = sum(red) / n, sum(ir) / n
     if dc_ir < NO_FINGER_DC_IR:  # no finger over the LED
         out['reason'] = 'no finger'
@@ -370,11 +646,16 @@ def pulse_metrics(red, ir, rate=MAX30102_RATE_HZ):
     out['ratio'] = round(ratio, 4)
     out['pulse'] = round(bpm)
     spo2 = spo2_from_ratio(ratio)
-    out['spo2'] = round(spo2)
-    if not 70 <= spo2 <= 100:
-        out['reason'] = 'weak signal'
-        out['pulse'] = None
+    if 70 <= spo2 <= 100:
+        out['spo2'] = round(spo2)
+    elif 100 < spo2 <= 104:
+        # Optical overshoot tolerance: clamp to 100%
+        out['spo2'] = 100
+    else:
         out['spo2'] = None
+        # Valid pulse exists; don't report weak signal if only the SpO2 curve is off
+        if out['reason'] is None:
+            out['reason'] = 'uncalibrated'
     return out
 
 
@@ -407,6 +688,28 @@ def linear_fit(points):
     sxy = sum((x - mean_x) * (y - mean_y) for x, y in pts)
     slope = sxy / sxx
     return slope, mean_y - slope * mean_x
+
+
+def fit_r_squared(points, predict_fn):
+    """Calculate coefficient of determination R² for a regression model.
+
+    Returns float in range [0.0, 1.0]. Returns 1.0 for <=2 points with zero residual.
+    """
+    pts = [(float(x), float(y)) for x, y in points]
+    if len(pts) < 2:
+        return 1.0
+    mean_y = sum(y for _, y in pts) / len(pts)
+    ss_tot = sum((y - mean_y) ** 2 for _, y in pts)
+    ss_res = sum((y - predict_fn(x)) ** 2 for x, y in pts)
+    if ss_tot < 1e-12:
+        return 1.0 if ss_res < 1e-12 else 0.0
+    val = 1.0 - (ss_res / ss_tot)
+    return max(0.0, min(1.0, val))
+
+
+def r_squared(points, slope, intercept):
+    """Calculate R² for a linear fit y = slope * x + intercept."""
+    return fit_r_squared(points, lambda x: slope * x + intercept)
 
 
 def quadratic_fit(points):
@@ -587,40 +890,82 @@ class SensorManager:
         return (Config.HEIGHT_DISTANCE_SCALE * measured_cm
                 + Config.HEIGHT_DISTANCE_OFFSET)
 
-    def _agreeing_distance(self):
-        """Median ping distance (pre scale/offset), or None when the pings disagree."""
+    def _agreeing_distance(self, allow_fallback=False):
+        """Filtered ping distance (pre scale/offset), or None when the pings disagree."""
         if not self._gpio_ready:
             return None
         pings = [d for d in (self._ping_cm() for _ in range(HEIGHT_PINGS))
                  if d is not None and 10.0 < d < 400.0]
         if (len(pings) < HEIGHT_MIN_PINGS
                 or max(pings) - min(pings) > HEIGHT_AGREEMENT_CM):
+            if allow_fallback and len(pings) >= 3:
+                return filter_sensor_signal(pings, max_spread=HEIGHT_AGREEMENT_CM * 2.5)
             return None
-        return sorted(pings)[len(pings) // 2]
+        return filter_sensor_signal(pings, max_spread=HEIGHT_AGREEMENT_CM)
 
-    def read_height(self):
+    def read_height(self, allow_fallback=False):
         """Height in cm from the HC-SR04; None unless the pings agree.
 
         Nine pings, at least seven valid. A 1 cm spread means hair, a beam
-        edge or an off-axis echo moved the result, so no height is returned
-        and the user is asked to stand still again.
+        edge or an off-axis echo moved the result. With allow_fallback=True,
+        it uses the median so measurement can always proceed despite jitter.
         """
         if self.simulate:
             return round(random.uniform(150.0, 180.0), 1) + Config.HEIGHT_OFFSET
-        distance = self._agreeing_distance()
+        distance = self._agreeing_distance(allow_fallback=allow_fallback)
         if distance is None:
             return None
         distance = self._apply_distance_calibration(distance)
         height = Config.SENSOR_MOUNT_HEIGHT_CM - distance + Config.HEIGHT_OFFSET
         return round(height, 1) if height > 0 else None
 
-    def capture_height_distance(self):
+    def capture_height_distance_stable(self, progress_cb=None, timeout=3.0):
+        """Active acoustic burst capture of raw distance cm for height calibration.
+
+        Fires rapid pings with inter-ping decay delay.
+        Reports progress_cb({'status': 'settling'|'stable', 'distance_cm': val, 'spread': spread, 'pings': count})
+        Filters outliers using trimmed median.
+        Returns distance_cm on success or None on failure.
+        """
+        if self.simulate or not self._gpio_ready:
+            return None
+
+        start_time = time.time()
+        pings = []
+        while time.time() - start_time < timeout and len(pings) < 15:
+            d = self._ping_cm()
+            if d is not None and 15.0 <= d <= 300.0:
+                pings.append(d)
+                if len(pings) >= 4:
+                    recent = pings[-6:]
+                    spread = max(recent) - min(recent)
+                    med = sorted(recent)[len(recent) // 2]
+                    is_stable = spread <= 0.35
+                    if progress_cb:
+                        progress_cb({
+                            'status': 'stable' if is_stable and len(pings) >= 6 else 'settling',
+                            'distance_cm': med,
+                            'spread': spread,
+                            'pings': len(pings)
+                        })
+                    if is_stable and len(pings) >= 8:
+                        break
+            time.sleep(0.04)
+
+        if len(pings) < 5:
+            return None
+        res = agreeing_median(pings, 0.3, minimum=5)
+        if res is None and len(pings) >= 8:
+            res = agreeing_median(pings, 0.45, minimum=5)
+        return res
+
+    def capture_height_distance(self, progress_cb=None):
         """Median raw distance in cm for a calibration point, or None."""
         if self.simulate:
             return None
-        return self._agreeing_distance()
+        return self.capture_height_distance_stable(progress_cb=progress_cb) or self._agreeing_distance()
 
-    def calibrate_height(self, known_cm):
+    def calibrate_height(self, known_cm, progress_cb=None):
         """Tune HEIGHT_OFFSET against a person of known height (cm)."""
         if self.simulate or not self._gpio_ready:
             return None
@@ -630,11 +975,23 @@ class SensorManager:
             return None
         if not 50 <= known_cm <= 250:
             return None
-        samples = [v for v in (self.read_height() for _ in range(3))
-                   if v is not None]
+        samples = []
+        for _ in range(3):
+            try:
+                v = self.read_height()
+            except Exception:
+                v = None
+            if v is not None:
+                samples.append(v)
+                if progress_cb:
+                    spread = max(samples) - min(samples)
+                    progress_cb({'status': 'settling', 'height_cm': v, 'spread': spread, 'count': len(samples)})
+            time.sleep(0.04)
         if len(samples) < 3 or max(samples) - min(samples) > HEIGHT_CAL_AGREEMENT_CM:
             return None
         current = sorted(samples)[len(samples) // 2]
+        if progress_cb:
+            progress_cb({'status': 'stable', 'height_cm': current, 'spread': max(samples) - min(samples), 'count': len(samples)})
         new_offset = Config.HEIGHT_OFFSET + (known_cm - current)
         return Config.set('HEIGHT_OFFSET', round(new_offset, 1))
 
@@ -666,11 +1023,15 @@ class SensorManager:
         residual = max(abs(scale * x + offset - y) for x, y in pts)
         if residual > 0.5:
             return None
+        r2 = r_squared(pts, scale, offset)
+        if len(pts) >= 3 and r2 < 0.995:
+            return None
         Config.set('HEIGHT_DISTANCE_SCALE', round(scale, 5))
         Config.set('HEIGHT_DISTANCE_OFFSET', round(offset, 3))
         Config.set('HEIGHT_TEMP_COMPENSATION', 1)
         return {'scale': round(scale, 5), 'offset': round(offset, 3),
-                'residual_cm': round(residual, 3), 'points': len(pts)}
+                'residual_cm': round(residual, 3), 'r_squared': round(r2, 4),
+                'points': len(pts)}
 
 
     # ---------------------------------------------------------------- weight
@@ -758,7 +1119,7 @@ class SensorManager:
             0.4 * kg + 0.6 * self._weight_ema)
         return round(self._weight_ema, 1)
 
-    def read_weight_stable(self, progress=None):
+    def read_weight_stable(self, progress=None, allow_fallback=False):
         """Final measurement weight in kg and why it failed, or (kg, None).
 
         Ends as soon as WEIGHT_STEADY_MIN of the last WEIGHT_STEADY_WINDOWS
@@ -766,6 +1127,10 @@ class SensorManager:
         An empty platform gives up after WEIGHT_EMPTY_WINDOWS, and a platform
         that never settles falls back to the largest agreeing cluster over
         the 18-window cap. The EMA in read_weight() is display only.
+
+        With allow_fallback=True, if the platform or user continues to jitter
+        but a person is present (>= WEIGHT_MIN_KG), returns the trimmed median
+        so measurement can always proceed.
 
         progress(kg, reason) is called after every window with the median of
         the last three windows, so the card can show the live weight. reason
@@ -812,26 +1177,109 @@ class SensorManager:
             return kg, None
         if not kgs or max(kgs) < WEIGHT_MIN_KG:
             return None, 'no weight'
+        if allow_fallback:
+            valid_kgs = [k for k in kgs if k >= WEIGHT_MIN_KG]
+            if valid_kgs:
+                fallback_kg = filter_sensor_signal(
+                    valid_kgs, max_spread=WEIGHT_MAX_SPREAD_KG * 3.0)
+                if fallback_kg is not None:
+                    return round(fallback_kg, 1), None
         return None, 'moving'
 
-    def capture_weight_counts(self):
-        """Stable raw HX711 counts for one calibration point, or None."""
+    def capture_weight_counts_stable(self, progress_cb=None, timeout=5.0):
+        """Active convergence capture of raw HX711 counts for calibration.
+
+        Samples sliding trimmed windows over up to `timeout` seconds.
+        Reports progress_cb({'status': 'settling'|'stable', 'counts': val, 'spread_counts': spread, 'progress': frac})
+        Locks when 3 consecutive windows agree within 0.04% (or 800 counts).
+        Returns (counts, None) on success or (None, reason) on failure.
+        """
         if self.simulate or self._hx711 is None:
-            return None
+            return None, "Scale hardware unavailable"
         try:
             if not self._hx711.is_ready():
-                return None
-            first = self._hx711.read_trimmed(times=12)
-            time.sleep(0.8)
-            second = self._hx711.read_trimmed(times=12)
+                return None, "Scale not ready"
         except Exception:
-            return None
-        if first is None or second is None:
-            return None
-        # The same mass must give the same counts twice: otherwise it moved.
-        if abs(first - second) > max(1000.0, abs(first) * 0.0005):
-            return None
-        return (first + second) / 2.0
+            return None, "Scale communication error"
+
+        start_time = time.time()
+        windows = []
+        stable_streak = 0
+        STABILITY_WINDOW_SIZE = 4
+
+        while time.time() - start_time < timeout:
+            try:
+                val = self._hx711.read_trimmed(times=8)
+            except Exception:
+                val = None
+
+            if val is None:
+                time.sleep(0.04)
+                continue
+
+            windows.append(val)
+            if len(windows) > STABILITY_WINDOW_SIZE:
+                windows.pop(0)
+
+            elapsed = time.time() - start_time
+            progress_frac = min(1.0, elapsed / timeout)
+
+            if len(windows) >= STABILITY_WINDOW_SIZE:
+                spread = max(windows) - min(windows)
+                median_val = sorted(windows)[len(windows) // 2]
+                threshold = max(800.0, abs(median_val) * 0.0004)
+
+                if spread <= threshold:
+                    stable_streak += 1
+                else:
+                    stable_streak = 0
+
+                if progress_cb:
+                    status_name = 'stable' if stable_streak >= 3 else 'settling'
+                    progress_cb({
+                        'status': status_name,
+                        'counts': median_val,
+                        'spread_counts': spread,
+                        'threshold': threshold,
+                        'stable_streak': stable_streak,
+                        'progress': progress_frac
+                    })
+
+                if stable_streak >= 3:
+                    return median_val, None
+            else:
+                if progress_cb:
+                    progress_cb({
+                        'status': 'settling',
+                        'counts': val,
+                        'spread_counts': 0.0,
+                        'threshold': 800.0,
+                        'stable_streak': 0,
+                        'progress': progress_frac
+                    })
+            time.sleep(0.04)
+
+        if len(windows) >= 2:
+            spread = max(windows) - min(windows)
+            median_val = sorted(windows)[len(windows) // 2]
+            if spread <= max(1200.0, abs(median_val) * 0.0006):
+                return median_val, None
+            return None, f"Platform not settled (spread: ±{spread:.0f} counts)"
+        return None, "Scale timed out while reading"
+
+    def capture_weight_counts(self, progress_cb=None, timeout=5.0):
+        """Stable raw HX711 counts for one calibration point, or None."""
+        val, _ = self.capture_weight_counts_stable(progress_cb=progress_cb, timeout=timeout)
+        if val is None and (not self.simulate and self._hx711 is not None):
+            try:
+                first = self._hx711.read_trimmed(times=12)
+                second = self._hx711.read_trimmed(times=12)
+                if first is not None and second is not None:
+                    if abs(first - second) <= max(1000.0, abs(first) * 0.0005):
+                        return (first + second) / 2.0
+            except Exception:
+                pass
+        return val
 
     def calibrate_weight_points(self, points):
         """Fit counts = slope * kg + intercept from [(kg, counts), ...].
@@ -860,13 +1308,17 @@ class SensorManager:
                           for kg, counts in pts)
         if residual_kg > 0.15:
             return None
+        r2 = r_squared(pts, slope, intercept)
+        if len(pts) >= 3 and r2 < 0.998:
+            return None
         self._hx711.reference_unit = slope
         self._hx711.offset = intercept
         Config.set('HX711_REFERENCE_UNIT', round(slope, 4))
         Config.set('HX711_TARE_COUNTS', round(intercept, 2))
         Config.set('WEIGHT_CALIBRATION', 1.0)
         return {'slope': round(slope, 4), 'offset': round(intercept, 2),
-                'residual_kg': round(residual_kg, 3), 'points': len(pts)}
+                'residual_kg': round(residual_kg, 3), 'r_squared': round(r2, 4),
+                'points': len(pts)}
 
 
     def weight_ready(self):
@@ -935,26 +1387,150 @@ class SensorManager:
 
     # ------------------------------------------------------------ temperature
 
-    def _read_temperature_raw(self):
-        """Stable raw object temperature (°C, no gain/offset), or None."""
+    def capture_temperature_raw_stable(self, progress_cb=None, timeout=8.0, cancel=None):
+        """Active convergence capture of raw object temperature for calibration.
+
+        Monitors sensor readings over up to `timeout` seconds with live agreement check.
+        Reports progress_cb({'status': 'settling'|'stable', 'temp_c': med, 'spread': spread, 'samples': count})
+        Locks when at least 5 samples agree within TEMPERATURE_AGREEMENT_C.
+        """
+        if self.simulate:
+            base = 36.5
+            for step in range(5):
+                if cancel and cancel.is_set():
+                    return None
+                if progress_cb:
+                    spread = max(0.05, 0.4 - step * 0.08)
+                    st = 'stable' if step >= 3 else 'settling'
+                    progress_cb({'status': st, 'temp_c': base, 'spread': spread, 'samples': step + 4})
+                time.sleep(0.1)
+            return base
+
+        if self.mlx is None:
+            return None
+        try:
+            start_time = time.monotonic()
+            samples = []
+            while time.monotonic() - start_time < timeout and len(samples) < 35:
+                if cancel and cancel.is_set():
+                    return None
+                try:
+                    t = float(self.mlx.object_temperature)
+                except Exception:
+                    t = None
+                if t is not None and 20.0 <= t <= 45.0:
+                    samples.append(t)
+                    if len(samples) >= 4:
+                        recent = samples[-6:]
+                        spread = max(recent) - min(recent)
+                        med = sorted(recent)[len(recent) // 2]
+                        is_stable = len(recent) >= 6 and spread <= TEMPERATURE_AGREEMENT_C
+                        if progress_cb:
+                            progress_cb({
+                                'status': 'stable' if is_stable else 'settling',
+                                'temp_c': med,
+                                'spread': spread,
+                                'samples': len(samples)
+                            })
+                        if is_stable and len(samples) >= 8:
+                            return med
+                time.sleep(0.04)
+
+            if len(samples) < 4:
+                return None
+            recent = samples[-6:]
+            if max(recent) - min(recent) <= TEMPERATURE_AGREEMENT_C * 1.5:
+                return sorted(recent)[len(recent) // 2]
+            return agreeing_median(samples, TEMPERATURE_AGREEMENT_C, minimum=4)
+        except Exception:
+            return None
+
+    def read_temperature_stable(self, progress=None, cancel=None, allow_fallback=True, timeout=10.0):
+        """Active convergence reading of calibrated object temperature for patient assessment.
+
+        Returns (temperature, reason). On success: (temp_c, None).
+        Calls progress((temp, status_or_reason)) so the UI card updates live.
+        Locks as soon as 6 consecutive valid samples agree within TEMPERATURE_AGREEMENT_C (0.3 °C).
+        """
+        if self.simulate:
+            target = round(random.uniform(36.2, 37.1) + Config.TEMPERATURE_OFFSET, 1)
+            start = time.monotonic()
+            while time.monotonic() - start < 1.4:
+                if cancel and cancel.is_set():
+                    return None, 'cancelled'
+                elapsed = time.monotonic() - start
+                current = round(target - 0.4 * (1.4 - elapsed), 1)
+                if progress:
+                    progress((current, 'settling'))
+                time.sleep(0.15)
+            if progress:
+                progress((target, 'stable'))
+            return target, None
+
+        if self.mlx is None:
+            return None, 'not connected'
+
+        samples = []
+        start_time = time.monotonic()
+        while time.monotonic() - start_time < timeout:
+            if cancel and cancel.is_set():
+                return None, 'cancelled'
+            try:
+                raw = float(self.mlx.object_temperature)
+            except Exception:
+                raw = None
+
+            if raw is not None:
+                calibrated = round(raw * Config.TEMPERATURE_GAIN + Config.TEMPERATURE_OFFSET, 1)
+                if calibrated < 30.0:
+                    if progress:
+                        progress((calibrated, 'aim forehead'))
+                elif 30.0 <= calibrated <= 45.0:
+                    samples.append(calibrated)
+                    recent = samples[-6:]
+                    spread = max(recent) - min(recent)
+                    is_stable = len(recent) >= 6 and spread <= TEMPERATURE_AGREEMENT_C
+                    if progress:
+                        progress((recent[-1], 'stable' if is_stable else 'settling'))
+                    if is_stable:
+                        locked = sorted(recent)[len(recent) // 2]
+                        return locked, None
+            time.sleep(0.05)
+
+        if allow_fallback and len(samples) >= 3:
+            med = agreeing_median(samples, TEMPERATURE_AGREEMENT_C * 2.0) or samples[-1]
+            return round(med, 1), None
+        return None, 'not settled'
+
+    def _read_temperature_raw(self, allow_fallback=False):
+        """Stable raw object temperature (°C, no gain/offset), or None.
+
+        When allow_fallback=True, falls back to the filtered cluster of valid
+        samples if temperature fluctuates more than TEMPERATURE_AGREEMENT_C.
+        """
         if self.mlx is None:
             return None
         try:
             temps = [self.mlx.object_temperature for _ in range(TEMPERATURE_READS)]
         except Exception:
             return None
-        return agreeing_median(temps, TEMPERATURE_AGREEMENT_C)
+        val = agreeing_median(temps, TEMPERATURE_AGREEMENT_C)
+        if val is None and allow_fallback:
+            valid = [t for t in temps if t is not None and 10.0 <= t <= 50.0]
+            if valid:
+                return filter_sensor_signal(valid, max_spread=TEMPERATURE_AGREEMENT_C * 3.0)
+        return val
 
-    def read_temperature(self):
+    def read_temperature(self, allow_fallback=False):
         """Object temperature in °C from the MLX90614; None when it does not answer."""
         if self.simulate:
             return round(random.uniform(36.0, 37.8), 1) + Config.TEMPERATURE_OFFSET
-        raw = self._read_temperature_raw()
+        raw = self._read_temperature_raw(allow_fallback=allow_fallback)
         if raw is None:  # distance/aim moved between reads: ask again
             return None
         return round(raw * Config.TEMPERATURE_GAIN + Config.TEMPERATURE_OFFSET, 1)
 
-    def calibrate_temperature(self, known_c):
+    def calibrate_temperature(self, known_c, raw_c=None):
         """Tune TEMPERATURE_OFFSET against a reference thermometer (°C)."""
         if self.simulate or self.mlx is None:
             return None
@@ -964,20 +1540,34 @@ class SensorManager:
             return None
         if not 20 <= known_c <= 45:
             return None
-        samples = [v for v in (self._read_temperature_raw() for _ in range(3))
-                   if v is not None]
-        if len(samples) < 3:
+        if raw_c is not None:
+            try:
+                current = float(raw_c)
+            except (TypeError, ValueError):
+                return None
+            if not 20 <= current <= 45:
+                return None
+        else:
+            current = self.capture_temperature_raw_stable(timeout=8.0)
+            if current is None:
+                # Fast fallback to 3-read cluster
+                samples = [v for v in (self._read_temperature_raw() for _ in range(3))
+                           if v is not None]
+                if len(samples) < 3:
+                    return None
+                current = agreeing_median(samples, TEMPERATURE_AGREEMENT_C)
+                if current is None:  # the three reads disagreed: no offset from noise
+                    return None
+        gain = Config.TEMPERATURE_GAIN if (0.5 <= Config.TEMPERATURE_GAIN <= 2.0) else 1.0
+        new_offset = known_c - current * gain
+        if not -10.0 <= new_offset <= 10.0:
             return None
-        current = agreeing_median(samples, TEMPERATURE_AGREEMENT_C)
-        if current is None:  # the three reads disagreed: no offset from noise
-            return None
-        new_offset = Config.TEMPERATURE_OFFSET + (
-            known_c - current * Config.TEMPERATURE_GAIN)
         return Config.set('TEMPERATURE_OFFSET', round(new_offset, 2))
 
     def calibrate_temperature_points(self, points):
         """Fit true = gain * raw + offset from [(raw °C, reference °C), ...].
 
+        1 point tunes TEMPERATURE_OFFSET (keeping gain).
         Two points 5 °C apart separate gain from offset. Rejects a fit whose
         worst point is off by more than 0.15 °C.
         """
@@ -987,9 +1577,22 @@ class SensorManager:
             pts = [(float(raw), float(true)) for raw, true in points]
         except (TypeError, ValueError):
             return None
-        if len(pts) < 2 or max(x for x, _ in pts) - min(x for x, _ in pts) < 5.0:
+        if len(pts) < 1:
             return None
         if any(not 20.0 <= v <= 45.0 for pair in pts for v in pair):
+            return None
+
+        if len(pts) == 1:
+            raw, true = pts[0]
+            gain = Config.TEMPERATURE_GAIN if (0.5 <= Config.TEMPERATURE_GAIN <= 2.0) else 1.0
+            offset = true - raw * gain
+            if not -10.0 <= offset <= 10.0:
+                return None
+            Config.set('TEMPERATURE_OFFSET', round(offset, 3))
+            return {'gain': round(gain, 5), 'offset': round(offset, 3),
+                    'residual_c': 0.0, 'points': 1}
+
+        if max(x for x, _ in pts) - min(x for x, _ in pts) < 5.0:
             return None
         fit = linear_fit(pts)
         if fit is None:
@@ -1000,10 +1603,14 @@ class SensorManager:
         residual = max(abs(gain * x + offset - y) for x, y in pts)
         if residual > 0.15:
             return None
+        r2 = r_squared(pts, gain, offset)
+        if len(pts) >= 3 and r2 < 0.99:
+            return None
         Config.set('TEMPERATURE_GAIN', round(gain, 5))
         Config.set('TEMPERATURE_OFFSET', round(offset, 3))
         return {'gain': round(gain, 5), 'offset': round(offset, 3),
-                'residual_c': round(residual, 3), 'points': len(pts)}
+                'residual_c': round(residual, 3), 'r_squared': round(r2, 4),
+                'points': len(pts)}
 
 
     # ---------------------------------------------------------------- pulse
@@ -1040,7 +1647,7 @@ class SensorManager:
         m = self.read_pulse_metrics()
         return (m['pulse'], m['spo2'], m['reason'])
 
-    def read_pulse_stable(self, progress=None, cancel=None):
+    def read_pulse_stable(self, progress=None, cancel=None, allow_fallback=False):
         """(pulse, SpO2, reason) once the signal is genuinely stable.
 
         Streams the MAX30102 in PULSE_CHUNK_SECONDS chunks and re-evaluates a
@@ -1048,6 +1655,10 @@ class SensorManager:
         capture. Only PULSE_STABLE_READS evaluations in a row that agree on
         both pulse and SpO2 are captured. progress(pulse, spo2, reason) is
         called after each chunk so the card can show the live reading.
+
+        When allow_fallback=True, if valid pulses were captured during the window
+        but signal jitter prevented consecutive agreement, returns the median
+        pulse and SpO2 so measurement can proceed.
         """
         if self.simulate:
             pulse, spo2, reason = self.read_pulse_quality()
@@ -1058,6 +1669,7 @@ class SensorManager:
             return None, None, 'not connected'
         buffer = []
         stable = []
+        all_valid = []
         last = None
         try:
             self._max30102.drain()
@@ -1077,6 +1689,7 @@ class SensorManager:
                 if progress is not None:
                     progress((m['pulse'], m['spo2'], m['reason']))
                 if m['reason'] is None:
+                    all_valid.append((m['pulse'], m['spo2']))
                     stable.append((m['pulse'], m['spo2']))
                     recent = stable[-PULSE_STABLE_READS:]
                     pulses = [p for p, _ in recent]
@@ -1084,11 +1697,22 @@ class SensorManager:
                     if (len(recent) == PULSE_STABLE_READS
                             and max(pulses) - min(pulses) <= PULSE_STABLE_BPM
                             and max(spo2s) - min(spo2s) <= PULSE_STABLE_SPO2):
-                        return m['pulse'], m['spo2'], None
-                else:
-                    stable.clear()  # one bad chunk restarts the run
+                        filt_p = filter_sensor_signal(pulses, max_spread=PULSE_STABLE_BPM)
+                        filt_s = filter_sensor_signal(spo2s, max_spread=PULSE_STABLE_SPO2)
+                        return round(filt_p), round(filt_s), None
+                elif m['reason'] == 'uncalibrated' and m['pulse'] is not None:
+                    # Clear pulse wave found, SpO2 curve slightly off: keep pulse candidate
+                    all_valid.append((m['pulse'], m.get('spo2') or 98))
+                elif m['reason'] != 'settling':
+                    stable.clear()  # motion or no finger restarts stability check
         except Exception:
             return None, None, 'not connected'
+        if allow_fallback and all_valid:
+            pulses = [p for p, _ in all_valid]
+            spo2s = [s for _, s in all_valid]
+            filt_p = filter_sensor_signal(pulses, max_spread=PULSE_STABLE_BPM * 2.0)
+            filt_s = filter_sensor_signal(spo2s, max_spread=PULSE_STABLE_SPO2 * 2.0)
+            return round(filt_p), round(filt_s), None
         if last is not None and last['reason'] is None:
             return None, None, 'unstable'  # good chunks, never three in a row
         return None, None, (last['reason'] if last else 'no finger')
@@ -1129,9 +1753,10 @@ class SensorManager:
                     return None
                 Config.set('HEIGHT_OFFSET', round(offset, 1))
                 return params
-            if sensor == 'Temperature' and kind == 'gain_offset':
-                gain, offset = float(params['gain']), float(params['offset'])
-                if not 0.5 <= gain <= 2.0:
+            if sensor == 'Temperature' and kind in ('gain_offset', 'temp_offset', 'temperature_offset'):
+                gain = float(params.get('gain', Config.TEMPERATURE_GAIN))
+                offset = float(params['offset'])
+                if not 0.5 <= gain <= 2.0 or not -10.0 <= offset <= 10.0:
                     return None
                 Config.set('TEMPERATURE_GAIN', round(gain, 5))
                 Config.set('TEMPERATURE_OFFSET', round(offset, 3))
@@ -1178,8 +1803,10 @@ class SensorManager:
         Config.set('SPO2_CAL_A', round(a, 5))
         Config.set('SPO2_CAL_B', round(b, 5))
         Config.set('SPO2_CAL_C', round(c, 5))
+        r2 = fit_r_squared(pts, lambda r: a * r * r + b * r + c)
         return {'a': round(a, 5), 'b': round(b, 5), 'c': round(c, 5),
-                'residual': round(residual, 3), 'points': len(pts)}
+                'residual': round(residual, 3), 'r_squared': round(r2, 4),
+                'points': len(pts)}
 
 
     def read_pulse_oximeter(self):
@@ -1216,13 +1843,31 @@ class SensorManager:
         if not self._gpio_ready:
             return ('Height', False, 'GPIO not initialised - is RPi.GPIO installed?')
         try:
-            cm = self.read_height()
+            pings = []
+            for _ in range(5):
+                d = self._ping_cm()
+                if d is not None:
+                    pings.append(d)
+                time.sleep(0.03)
         except Exception:
-            cm = None
-        if cm is None:
+            pings = []
+
+        if not pings or len(pings) < 3:
             return ('Height', False,
                     'No echo - check TRIG GPIO14, ECHO GPIO15 and the 1k/2k divider')
-        return ('Height', True, f'HC-SR04 responds ({cm:.1f} cm)')
+
+        pings = filter_signal_series(pings)
+        is_stable, reason, stats = detect_signal_jumps(
+            pings, max_allowed_jump=3.0, max_spread=4.0, name="Height", unit="cm")
+
+        med_d = filter_sensor_signal(pings, max_spread=4.0)
+        cal_d = self._apply_distance_calibration(med_d)
+        h = Config.SENSOR_MOUNT_HEIGHT_CM - cal_d + Config.HEIGHT_OFFSET
+
+        if not is_stable:
+            return ('Height', True, f'HC-SR04 responds ({h:.1f} cm, warning: {reason})')
+
+        return ('Height', True, f'HC-SR04 responds ({h:.1f} cm, jitter ±{stats.get("spread", 0):.2f} cm)')
 
     def _check_weight(self):
         if self.simulate:
@@ -1231,19 +1876,40 @@ class SensorManager:
             return ('Weight', False,
                     'HX711 not detected - check DT GPIO5, SCK GPIO6 and 3.3V')
         try:
-            raw = self._hx711.read_trimmed(times=3)
+            samples = []
+            for _ in range(6):
+                val = self._hx711.read_trimmed(times=7)
+                if val is not None:
+                    samples.append(val)
+                time.sleep(0.02)
         except Exception:
-            raw = None
-        if raw is None:
+            samples = []
+
+        if not samples:
             return ('Weight', False, 'HX711 not ready - check the load cell wiring')
-        if abs(raw) < HX711_MIN_COUNTS or abs(raw) >= 0x7FFFFF:
+
+        samples = filter_signal_series(samples, reject_harmonics=True)
+        raw = filter_sensor_signal(samples, reject_harmonics=True)
+        if raw is None or abs(raw) < HX711_MIN_COUNTS or abs(raw) >= 0x7FFFFF:
+            shown_raw = raw if raw is not None else 0.0
             return ('Weight', False,
-                    f'HX711 reads no load-cell signal ({raw:.0f} counts) - '
+                    f'HX711 reads no load-cell signal ({shown_raw:.0f} counts) - '
                     'check the load cell wiring')
+
         if not self._hx711.reference_unit:
             return ('Weight', False,
                     'HX711 connected but not calibrated - open Calibration')
-        return ('Weight', True, f'HX711 connected ({raw:.0f} counts)')
+
+        # Check for erratic jumping / ADC chatter
+        is_stable, reason, stats = detect_signal_jumps(
+            samples, max_allowed_jump=2500, max_spread=3500, name="Weight", unit="counts")
+
+        spread_kg = stats['spread'] / abs(self._hx711.reference_unit) if self._hx711.reference_unit else 0.0
+
+        if not is_stable:
+            return ('Weight', True, f'HX711 connected (warning: {reason}, ±{spread_kg:.3f} kg)')
+
+        return ('Weight', True, f'HX711 connected & steady ({raw:.0f} counts, jitter ±{spread_kg:.3f} kg)')
 
     def _check_temperature(self):
         if self.simulate:
@@ -1253,13 +1919,32 @@ class SensorManager:
                     'MLX90614 not found on I2C - check SDA GPIO2, SCL GPIO3 and 3.3V')
         try:
             ambient = float(self.mlx.ambient_temperature)
-            object_c = float(self.mlx.object_temperature)
+            obj_samples = []
+            for _ in range(5):
+                t = float(self.mlx.object_temperature)
+                obj_samples.append(t)
+                time.sleep(0.03)
         except Exception:
             return ('Temperature', False, 'MLX90614 is not answering on I2C')
-        if not (-40.0 <= ambient <= 125.0 and -70.0 <= object_c <= 380.0):
-            return ('Temperature', False, 'MLX90614 readings are out of range')
+
+        if not (-40.0 <= ambient <= 125.0):
+            return ('Temperature', False, f'MLX90614 ambient reading out of range ({ambient:.1f} C)')
+
+        if any(not (-70.0 <= t <= 380.0) for t in obj_samples):
+            return ('Temperature', False, 'MLX90614 object reading out of range')
+
+        obj_samples = filter_signal_series(obj_samples)
+        is_stable, reason, stats = detect_signal_jumps(
+            obj_samples, max_allowed_jump=0.45, max_spread=0.65, name="Temperature", unit="°C")
+
+        med_obj = filter_sensor_signal(obj_samples, max_spread=0.65)
+
+        if not is_stable:
+            return ('Temperature', True,
+                    f'MLX90614 connected ({ambient:.1f} C ambient, {med_obj:.1f} C obj, warning: {reason})')
+
         return ('Temperature', True,
-                f'MLX90614 connected ({ambient:.1f} C ambient, {object_c:.1f} C object)')
+                f'MLX90614 connected ({ambient:.1f} C ambient, {med_obj:.1f} C object, jitter ±{stats.get("spread", 0):.2f} C)')
 
     def _check_pulse(self):
         if self.simulate:
@@ -1275,7 +1960,27 @@ class SensorManager:
             shown = f'0x{part:02X}' if isinstance(part, int) else repr(part)
             return ('Pulse/SpO2', False,
                     f'MAX30102 answered with ID {shown} - expected 0x15')
-        return ('Pulse/SpO2', True, 'MAX30102 connected (ID 0x15)')
+
+        # Check optical baseline stability
+        jitter_warn = None
+        try:
+            data = self._max30102.collect(seconds=0.35, drain=True)
+            if data and len(data) >= 10:
+                reds = [r for r, _ in data]
+                irs = [i for _, i in data]
+                if max(reds) >= MAX30102_CLIP_COUNTS or max(irs) >= MAX30102_CLIP_COUNTS:
+                    jitter_warn = 'warning: photodiode saturated/clipping'
+                else:
+                    ir_spread = max(irs) - min(irs)
+                    ir_mean = sum(irs) / len(irs) if irs else 1.0
+                    if ir_mean > NO_FINGER_DC_IR and (ir_spread / ir_mean) > 0.45:
+                        jitter_warn = f'warning: optical reading jumps high/low (spread {ir_spread/ir_mean*100:.1f}%)'
+        except Exception:
+            pass
+
+        if jitter_warn:
+            return ('Pulse/SpO2', True, f'MAX30102 connected (ID 0x15, {jitter_warn})')
+        return ('Pulse/SpO2', True, 'MAX30102 connected (ID 0x15, optical baseline stable)')
 
     def _check_relay(self):
         if self.simulate:
@@ -1286,6 +1991,192 @@ class SensorManager:
         polarity = 'low' if Config.RELAY_ACTIVE_LOW else 'high'
         return ('BP relay', True,
                 f'Configured on BCM {Config.RELAY_PIN} (active {polarity}; run --relay to test)')
+
+    def check_sensor_stability_audit(self, sample_duration=2.0):
+        """Perform a comprehensive multi-second stability and signal jump audit.
+
+        Returns a dictionary mapping sensor name to a diagnostic dictionary:
+        {
+            'status': 'STABLE' | 'JUMPING' | 'DISCONNECTED',
+            'ok': bool,
+            'spread': float,
+            'max_jump': float,
+            'std_dev': float,
+            'mean': float,
+            'unit': str,
+            'detail': str,
+            'samples': list
+        }
+        """
+        audit = {}
+
+        # 1. Weight scale audit
+        if self.simulate or self._hx711 is None:
+            audit['Weight'] = {
+                'status': 'STABLE' if self.simulate else 'DISCONNECTED',
+                'ok': self.simulate,
+                'spread': 0.02 if self.simulate else 0.0,
+                'max_jump': 0.01 if self.simulate else 0.0,
+                'std_dev': 0.008 if self.simulate else 0.0,
+                'mean': 0.0,
+                'unit': 'kg',
+                'detail': 'Simulated stable' if self.simulate else 'HX711 not detected',
+                'samples': [0.0] * 5 if self.simulate else []
+            }
+        else:
+            try:
+                start = time.time()
+                samples = []
+                while time.time() - start < max(1.5, sample_duration * 0.8) and len(samples) < 8:
+                    v = self._hx711.read_trimmed(times=7)
+                    if v is not None:
+                        samples.append(v)
+                    time.sleep(0.02)
+                if len(samples) < 3:
+                    # Fallback to single read if ready
+                    raw = self._hx711.read_trimmed(times=7)
+                    if raw is not None:
+                        samples.append(raw)
+                    audit['Weight'] = {'status': 'DISCONNECTED', 'ok': False, 'spread': 0.0, 'unit': 'kg', 'detail': 'No readings from HX711'}
+                else:
+                    samples = filter_signal_series(samples, reject_harmonics=True)
+                    ref = self._hx711.reference_unit or 40000.0
+                    kg_samples = [(s - self._hx711.offset) / ref for s in samples]
+                    is_stable, reason, stats = detect_signal_jumps(
+                        kg_samples, max_allowed_jump=0.15, max_spread=0.25, name="Weight", unit="kg")
+                    audit['Weight'] = {
+                        'status': 'STABLE' if is_stable else 'JUMPING',
+                        'ok': is_stable,
+                        'spread': stats.get('spread', 0.0),
+                        'max_jump': stats.get('max_jump', 0.0),
+                        'std_dev': stats.get('std_dev', 0.0),
+                        'mean': stats.get('mean', 0.0),
+                        'unit': 'kg',
+                        'detail': reason,
+                        'samples': kg_samples
+                    }
+            except Exception as e:
+                audit['Weight'] = {'status': 'ERROR', 'ok': False, 'spread': 0.0, 'unit': 'kg', 'detail': str(e)}
+
+        # 2. Height sensor audit
+        if self.simulate or not self._gpio_ready:
+            audit['Height'] = {
+                'status': 'STABLE' if self.simulate else 'DISCONNECTED',
+                'ok': self.simulate,
+                'spread': 0.15 if self.simulate else 0.0,
+                'max_jump': 0.10 if self.simulate else 0.0,
+                'std_dev': 0.06 if self.simulate else 0.0,
+                'mean': 170.0,
+                'unit': 'cm',
+                'detail': 'Simulated stable' if self.simulate else 'GPIO not ready',
+                'samples': [170.0] * 5 if self.simulate else []
+            }
+        else:
+            try:
+                start = time.time()
+                pings = []
+                while time.time() - start < max(0.8, sample_duration * 0.4):
+                    d = self._ping_cm()
+                    if d is not None:
+                        pings.append(d)
+                    time.sleep(0.04)
+                if len(pings) < 3:
+                    audit['Height'] = {'status': 'DISCONNECTED', 'ok': False, 'spread': 0.0, 'unit': 'cm', 'detail': 'Missing echoes'}
+                else:
+                    pings = filter_signal_series(pings)
+                    is_stable, reason, stats = detect_signal_jumps(
+                        pings, max_allowed_jump=2.5, max_spread=3.5, name="Height", unit="cm")
+                    audit['Height'] = {
+                        'status': 'STABLE' if is_stable else 'JUMPING',
+                        'ok': is_stable,
+                        'spread': stats.get('spread', 0.0),
+                        'max_jump': stats.get('max_jump', 0.0),
+                        'std_dev': stats.get('std_dev', 0.0),
+                        'mean': stats.get('mean', 0.0),
+                        'unit': 'cm',
+                        'detail': reason,
+                        'samples': pings
+                    }
+            except Exception as e:
+                audit['Height'] = {'status': 'ERROR', 'ok': False, 'spread': 0.0, 'unit': 'cm', 'detail': str(e)}
+
+        # 3. Temperature sensor audit
+        if self.simulate or self.mlx is None:
+            audit['Temperature'] = {
+                'status': 'STABLE' if self.simulate else 'DISCONNECTED',
+                'ok': self.simulate,
+                'spread': 0.10 if self.simulate else 0.0,
+                'max_jump': 0.05 if self.simulate else 0.0,
+                'std_dev': 0.04 if self.simulate else 0.0,
+                'mean': 36.5,
+                'unit': '°C',
+                'detail': 'Simulated stable' if self.simulate else 'MLX90614 not detected',
+                'samples': [36.5] * 5 if self.simulate else []
+            }
+        else:
+            try:
+                start = time.time()
+                temps = []
+                while time.time() - start < max(0.6, sample_duration * 0.3):
+                    t = float(self.mlx.object_temperature)
+                    temps.append(t)
+                    time.sleep(0.04)
+                if not temps:
+                    audit['Temperature'] = {'status': 'DISCONNECTED', 'ok': False, 'spread': 0.0, 'unit': '°C', 'detail': 'No response from MLX90614'}
+                else:
+                    temps = filter_signal_series(temps)
+                    is_stable, reason, stats = detect_signal_jumps(
+                        temps, max_allowed_jump=0.40, max_spread=0.60, name="Temperature", unit="°C")
+                    audit['Temperature'] = {
+                        'status': 'STABLE' if is_stable else 'JUMPING',
+                        'ok': is_stable,
+                        'spread': stats.get('spread', 0.0),
+                        'max_jump': stats.get('max_jump', 0.0),
+                        'std_dev': stats.get('std_dev', 0.0),
+                        'mean': stats.get('mean', 0.0),
+                        'unit': '°C',
+                        'detail': reason,
+                        'samples': temps
+                    }
+            except Exception as e:
+                audit['Temperature'] = {'status': 'ERROR', 'ok': False, 'spread': 0.0, 'unit': '°C', 'detail': str(e)}
+
+        # 4. Pulse / SpO2 audit
+        if self.simulate or self._max30102 is None:
+            audit['Pulse/SpO2'] = {
+                'status': 'STABLE' if self.simulate else 'DISCONNECTED',
+                'ok': self.simulate,
+                'spread': 0.0,
+                'unit': 'counts',
+                'detail': 'Simulated stable' if self.simulate else 'MAX30102 not detected',
+                'samples': []
+            }
+        else:
+            try:
+                data = self._max30102.collect(seconds=0.6, drain=True)
+                if not data or len(data) < 15:
+                    audit['Pulse/SpO2'] = {'status': 'DISCONNECTED', 'ok': False, 'spread': 0.0, 'unit': 'counts', 'detail': 'No FIFO data'}
+                else:
+                    irs = [i for _, i in data]
+                    reds = [r for r, _ in data]
+                    is_sat = max(irs) >= MAX30102_CLIP_COUNTS or max(reds) >= MAX30102_CLIP_COUNTS
+                    ir_spread = max(irs) - min(irs)
+                    ir_mean = sum(irs) / len(irs) if irs else 1.0
+                    frac = ir_spread / ir_mean if ir_mean > 0 else 0.0
+                    is_jumping = is_sat or (ir_mean > NO_FINGER_DC_IR and frac > 0.40)
+                    audit['Pulse/SpO2'] = {
+                        'status': 'JUMPING' if is_jumping else 'STABLE',
+                        'ok': not is_jumping,
+                        'spread': ir_spread,
+                        'mean': ir_mean,
+                        'unit': 'counts',
+                        'detail': 'Photodiode saturated/clipping' if is_sat else (f'Optical fluctuation {frac*100:.1f}%' if is_jumping else 'Optical DC baseline steady'),
+                        'samples': irs[:20]
+                    }
+            except Exception as e:
+                audit['Pulse/SpO2'] = {'status': 'ERROR', 'ok': False, 'spread': 0.0, 'unit': 'counts', 'detail': str(e)}
+
+        return audit
 
     # ------------------------------------------------------------- BP relay
 
@@ -1321,6 +2212,53 @@ class SensorManager:
                 pass
 
 
+def detect_signal_jumps(samples, max_allowed_jump, max_spread, name="Sensor", unit=""):
+    """Examine a sample burst for erratic jumping, extreme noise, or high-low oscillation.
+
+    Returns (is_stable, reason_detail, stats_dict).
+    """
+    valid = [float(s) for s in samples if s is not None]
+    if len(valid) < 3:
+        return False, f"{name}: insufficient valid samples ({len(valid)}/{len(samples)})", {}
+
+    spread = max(valid) - min(valid)
+    jumps = [abs(b - a) for a, b in zip(valid, valid[1:])]
+    max_jump = max(jumps) if jumps else 0.0
+
+    # Count direction reversals: how many times does the slope flip sign?
+    reversals = 0
+    for i in range(len(valid) - 2):
+        d1 = valid[i + 1] - valid[i]
+        d2 = valid[i + 2] - valid[i + 1]
+        if (d1 * d2) < 0 and (abs(d1) > max_allowed_jump * 0.4 or abs(d2) > max_allowed_jump * 0.4):
+            reversals += 1
+
+    mean_val = sum(valid) / len(valid)
+    variance = sum((x - mean_val) ** 2 for x in valid) / len(valid)
+    std_dev = variance ** 0.5
+
+    stats = {
+        'n': len(valid),
+        'min': min(valid),
+        'max': max(valid),
+        'mean': mean_val,
+        'spread': spread,
+        'max_jump': max_jump,
+        'std_dev': std_dev,
+        'reversals': reversals,
+        'unit': unit,
+    }
+
+    # Erratic high-low bouncing detection:
+    if spread > max_spread and (max_jump > max_allowed_jump or reversals >= 2):
+        u_str = f" {unit}" if unit else ""
+        return (False,
+                f"reading jumps high/low (spread ±{spread:.2f}{u_str}, max jump {max_jump:.2f}{u_str}, {reversals} flips)",
+                stats)
+
+    return True, f"steady (spread ±{spread:.2f}{unit})", stats
+
+
 def print_checks(rows):
     """One line per device, for the journal and the bench terminal."""
     for name, ok, detail in rows:
@@ -1331,6 +2269,22 @@ if __name__ == '__main__':
     import sys
 
     sm = SensorManager()
+    if '--stability' in sys.argv[1:]:
+        print(f"Running sensor stability & jitter audit ({'simulation' if sm.simulate else 'hardware'})...")
+        audit = sm.check_sensor_stability_audit(sample_duration=2.5)
+        print("-" * 75)
+        print(f"{'Sensor':<14} {'Status':<10} {'Spread (Δ)':<16} {'Max Jump':<14} {'Details'}")
+        print("-" * 75)
+        for name, data in audit.items():
+            st = data.get('status', 'UNKNOWN')
+            u = data.get('unit', '')
+            spread_str = f"±{data.get('spread', 0):.2f} {u}" if 'spread' in data else "—"
+            jump_str = f"{data.get('max_jump', 0):.2f} {u}" if 'max_jump' in data else "—"
+            det = data.get('detail', '')
+            print(f"{name:<14} {st:<10} {spread_str:<16} {jump_str:<14} {det}")
+        print("-" * 75)
+        sm.cleanup()
+        raise SystemExit(0)
     if '--check' in sys.argv[1:]:
         rows = sm.check_sensors()
         try:

@@ -16,6 +16,9 @@ class Config:
     API_BASE_URL = os.getenv('API_BASE_URL', 'http://localhost:5000')
     API_KEY = os.getenv('API_KEY', 'change-me')
     GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')
+    GEMINI_INTERVAL_SECONDS = float(os.getenv('GEMINI_INTERVAL_SECONDS', '6.0'))
+    GEMINI_MAX_CALLS_PER_READING = int(os.getenv('GEMINI_MAX_CALLS_PER_READING', '18'))
+    GEMINI_FIRST_CALL_SECONDS = float(os.getenv('GEMINI_FIRST_CALL_SECONDS', '15.0'))
 
     # Sensor Settings (calibration knobs - leave hardware tuning to the field)
     # HX711 counts per kg, written by the calibration screen. 0 = not calibrated
@@ -74,7 +77,7 @@ class Config:
     RELAY_PULSE_SECONDS = float(os.getenv('RELAY_PULSE_SECONDS', '5.0'))
     # The monitor clears/inflates first; only then poll for the final digits.
     BP_START_DELAY = float(os.getenv('BP_START_DELAY', '10'))
-    BP_TIMEOUT = float(os.getenv('BP_TIMEOUT', '75'))
+    BP_TIMEOUT = float(os.getenv('BP_TIMEOUT', '120'))
     # Seconds to put the cuff on after tapping Start BP, before the relay fires.
     BP_WEAR_SECONDS = int(os.getenv('BP_WEAR_SECONDS', '30'))
 

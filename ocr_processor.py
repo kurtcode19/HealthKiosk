@@ -417,7 +417,15 @@ class OCRProcessor:
         changed = False    # display has left the reference value at least once
         prev = None        # (systolic, diastolic, frame) from the last poll
         next_ocr = 0.0
-        next_gemini = start_mono + 15.0
+        first_call = getattr(Config, 'GEMINI_FIRST_CALL_SECONDS', 15.0)
+        interval = getattr(Config, 'GEMINI_INTERVAL_SECONDS', 6.0)
+        configured_max = getattr(Config, 'GEMINI_MAX_CALLS_PER_READING', 18)
+        calc_max = int(max(0.0, Config.BP_TIMEOUT - first_call) / max(0.1, interval)) + 1
+        max_calls = max(configured_max, calc_max)
+        next_gemini = start_mono + first_call
+        gemini_calls = 0
+        gemini_disabled_for_session = False
+        last_logged_reason = None
         confirms = 0
         self.last_frame = None
         while time.monotonic() < deadline:
@@ -457,8 +465,11 @@ class OCRProcessor:
                 # Cloud Gemini Vision extraction pass on real camera frames
                 if (image.shape[0] >= 64
                         and getattr(Config, 'GEMINI_API_KEY', '')
+                        and not gemini_disabled_for_session
+                        and gemini_calls < max_calls
                         and time.monotonic() >= next_gemini):
-                    next_gemini = time.monotonic() + 4.0
+                    next_gemini = time.monotonic() + interval
+                    gemini_calls += 1
                     res = self.extract_frame_with_gemini(image)
                     if res.get('status') == 'success':
                         g_pair = (res['systolic'], res['diastolic'])
@@ -473,6 +484,13 @@ class OCRProcessor:
                                 'diastolic': res['diastolic'],
                                 'pulse': res['pulse'],
                             }
+                    else:
+                        if res.get('quota'):
+                            gemini_disabled_for_session = True
+                        reason = res.get('reason')
+                        if reason and reason != last_logged_reason:
+                            last_logged_reason = reason
+                            print(f'Gemini BP: {reason}')
             time.sleep(0.15)
         return {k: None for k in KEYS}  # never confirmed: no reading
 

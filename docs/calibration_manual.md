@@ -106,17 +106,23 @@ can create an echo that is not there.
 
 ## 6. Temperature
 
-1. Aim at the first stable reference within 20-45 °C. Enter the reference
-   thermometer value and tap **Capture temperature**.
-2. Repeat at a second reference at least 5 °C away.
-3. Tap **Fit & save**.
+The Temperature calibration wizard supports two modes: **1-Point** (recommended for field calibration with a single certified clinical thermometer) and **2-Point** (gain + offset fit).
 
-- A capture takes 9 object-temperature samples and needs them to agree within
-  0.2 °C; **Sensor did not settle** means the aim or distance moved.
-- The fit needs at least two points 5 °C apart, all values 20-45 °C, gain
-  0.5-2.0, and a worst error of at most 0.15 °C.
+### 1-Point Mode (Field Offset)
+1. Select **1-Point** on the mode selector.
+2. Aim the sensor at a stable reference (e.g., forehead or water bath at 36.5–37.0 °C).
+3. Enter the reference thermometer value in **Reference temperature (°C)** and tap **Capture temperature**.
+4. The kiosk monitors readings until stable (spread ≤ 0.2 °C). Once locked, tap **Fit & save**.
+5. The calculated offset is stored in `TEMPERATURE_OFFSET` (gain defaults or remains at 1.0).
 
-Use two references whenever possible: a single point can only correct offset.
+### 2-Point Mode (Gain + Offset Fit)
+1. Select **2-Point** on the mode selector.
+2. Aim at the first stable reference within 20-45 °C, enter the reference reading, and tap **Capture temperature**.
+3. Repeat at a second reference at least 5 °C away (e.g. ambient ~25 °C and warm ~38 °C).
+4. Tap **Fit & save**.
+
+- A capture monitors raw object-temperature samples and locks when samples agree within 0.2 °C; **Sensor did not settle** means the aim or distance moved.
+- The 2-point fit needs at least two points 5 °C apart, all values 20-45 °C, gain 0.5-2.0, and a worst error of at most 0.15 °C.
 
 ## 7. Pulse / SpO2
 

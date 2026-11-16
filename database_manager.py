@@ -80,6 +80,17 @@ CREATE TABLE IF NOT EXISTS validation_trials (
     kiosk REAL NOT NULL,
     error REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS research_trials (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
+    subject_id TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    kiosk_value REAL NOT NULL,
+    reference_value REAL NOT NULL,
+    error REAL NOT NULL,
+    notes TEXT
+);
 """
 
 
@@ -177,14 +188,42 @@ class DatabaseManager:
         """Return user dict on success, None otherwise. Updates last_login."""
         conn = self._connect()
         user = conn.execute('SELECT * FROM users WHERE username = ?', (username,)).fetchone()
-        if user and bcrypt.checkpw(password.encode('utf-8'), user['password_hash']):
-            conn.execute('UPDATE users SET last_login = ? WHERE id = ?',
-                         (datetime.now().isoformat(), user['id']))
-            conn.commit()
-            conn.close()
-            return dict(user)
+        if user:
+            pw_hash = user['password_hash']
+            if isinstance(pw_hash, str):
+                pw_hash = pw_hash.encode('utf-8')
+            elif isinstance(pw_hash, memoryview):
+                pw_hash = pw_hash.tobytes()
+            if bcrypt.checkpw(password.encode('utf-8'), pw_hash):
+                conn.execute('UPDATE users SET last_login = ? WHERE id = ?',
+                             (datetime.now().isoformat(), user['id']))
+                conn.commit()
+                conn.close()
+                return dict(user)
         conn.close()
         return None
+
+    def import_user(self, username, password_hash, full_name, birthdate, gender, role='citizen', synced=1):
+        """Import or update an existing cloud user with pre-hashed bcrypt credentials."""
+        conn = self._connect()
+        try:
+            row = conn.execute('SELECT id FROM users WHERE username = ?', (username,)).fetchone()
+            if row:
+                conn.execute(
+                    'UPDATE users SET password_hash = ?, full_name = ?, birthdate = ?, '
+                    'gender = ?, role = ?, synced = ? WHERE id = ?',
+                    (password_hash, full_name, birthdate, gender, role, synced, row['id']))
+            else:
+                conn.execute(
+                    'INSERT INTO users (username, password_hash, full_name, birthdate, gender, role, synced) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    (username, password_hash, full_name, birthdate, gender, role, synced))
+            conn.commit()
+            return True
+        except Exception:
+            return False
+        finally:
+            conn.close()
 
     def username_taken(self, username):
         """True when the username already exists (checked on step 1)."""
@@ -446,6 +485,61 @@ class DatabaseManager:
             conn.execute('DELETE FROM validation_trials WHERE metric = ?', (metric,))
         else:
             conn.execute('DELETE FROM validation_trials')
+        conn.commit()
+        conn.close()
+
+    # --------------------------------------------------- research trials
+
+    def save_research_trial(self, subject_id, metric, kiosk_value, reference_value=None, notes=None):
+        """Store one research/benchmarking trial comparing kiosk to reference."""
+        kiosk = float(kiosk_value)
+        ref = float(reference_value) if reference_value is not None else 0.0
+        err = (kiosk - ref) if reference_value is not None else 0.0
+        conn = self._connect()
+        cur = conn.execute(
+            'INSERT INTO research_trials (subject_id, metric, kiosk_value, reference_value, error, notes) '
+            'VALUES (?, ?, ?, ?, ?, ?)',
+            (str(subject_id).strip(), str(metric).strip(), kiosk, ref, err, notes))
+        conn.commit()
+        trial_id = cur.lastrowid
+        conn.close()
+        return trial_id
+
+    def get_research_trials(self, subject_id=None, metric=None, limit=2000):
+        conn = self._connect()
+        query = 'SELECT * FROM research_trials WHERE 1=1'
+        params = []
+        if subject_id:
+            query += ' AND subject_id = ?'
+            params.append(str(subject_id).strip())
+        if metric:
+            query += ' AND metric = ?'
+            params.append(str(metric).strip())
+        query += ' ORDER BY id DESC LIMIT ?'
+        params.append(limit)
+        rows = conn.execute(query, tuple(params)).fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+
+    def get_next_subject_id(self):
+        conn = self._connect()
+        row = conn.execute(
+            "SELECT subject_id FROM research_trials WHERE subject_id LIKE 'SUBJ-%' "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        conn.close()
+        if not row:
+            return 'SUBJ-001'
+        last_id = row[0]
+        try:
+            num = int(last_id.split('-')[-1])
+            return f'SUBJ-{num + 1:03d}'
+        except Exception:
+            return 'SUBJ-001'
+
+    def clear_research_trials(self):
+        conn = self._connect()
+        conn.execute('DELETE FROM research_trials')
         conn.commit()
         conn.close()
 

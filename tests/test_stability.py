@@ -275,6 +275,17 @@ try:
     assert hfit and abs(Config.HEIGHT_DISTANCE_SCALE - 1.25) < 1e-4
     assert abs(Config.HEIGHT_DISTANCE_OFFSET + 2.5) < 1e-3
 
+    # ---- one-point temperature offset fit
+    Config.TEMPERATURE_GAIN = 1.0
+    Config.TEMPERATURE_OFFSET = 0.0
+    t1fit = sm.calibrate_temperature_points([(36.0, 36.8)])
+    assert t1fit and t1fit['points'] == 1 and abs(Config.TEMPERATURE_OFFSET - 0.8) < 1e-6
+    assert abs(t1fit['offset'] - 0.8) < 1e-6 and abs(t1fit['gain'] - 1.0) < 1e-6
+    # absurd offset is refused
+    assert sm.calibrate_temperature_points([(20.0, 45.0)]) is None
+    # out of range temperature is refused
+    assert sm.calibrate_temperature_points([(15.0, 36.0)]) is None
+
     # ---- two-point temperature gain + offset
     tfit = sm.calibrate_temperature_points([(35.0, 37.0), (41.0, 43.0)])
     assert tfit and abs(Config.TEMPERATURE_GAIN - 1.0) < 1e-6
@@ -308,6 +319,11 @@ try:
     assert sm.restore_calibration('Temperature', 'gain_offset',
                                   {'gain': 1.02, 'offset': -0.3}) is not None
     assert Config.TEMPERATURE_GAIN == 1.02
+    assert sm.restore_calibration('Temperature', 'temp_offset',
+                                  {'offset': 0.75}) is not None
+    assert Config.TEMPERATURE_OFFSET == 0.75
+    assert sm.restore_calibration('Temperature', 'temp_offset',
+                                  {'offset': 99.0}) is None
     assert sm.restore_calibration('SpO2', 'quadratic_fit',
                                   {'a': -40, 'b': 30, 'c': 95}) is not None
     assert Config.SPO2_CAL_A == -40.0
