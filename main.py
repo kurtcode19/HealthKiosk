@@ -1626,14 +1626,14 @@ class KioskApp(ctk.CTk):
             self._wizard_pulse(body, status)
 
         footer = ctk.CTkFrame(self.main_frame, fg_color="transparent")
-        footer.pack(fill="x", padx=34, pady=(2, 4))
-        ctk.CTkButton(footer, text=t("Back"), font=ctk.CTkFont(size=15),
-                      height=44, corner_radius=12, fg_color="transparent",
+        footer.pack(fill="x", padx=34, pady=(2, 2))
+        ctk.CTkButton(footer, text=t("Back"), font=ctk.CTkFont(size=14),
+                      height=36, corner_radius=10, fg_color="transparent",
                       text_color=TEXT_MUTED, hover_color="gray90",
                       command=self.show_calibration_screen
                       ).pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(footer, text=t("Done"), font=ctk.CTkFont(size=15),
-                      height=44, corner_radius=12, fg_color="transparent",
+        ctk.CTkButton(footer, text=t("Done"), font=ctk.CTkFont(size=14),
+                      height=36, corner_radius=10, fg_color="transparent",
                       text_color="#007AFF", hover_color="gray90",
                       command=self.show_welcome_screen
                       ).pack(side="left", fill="x", expand=True, padx=(8, 0))
@@ -1641,6 +1641,7 @@ class KioskApp(ctk.CTk):
         self._register_chrome(header)
         self._cancel_idle()
         self._kbd_show(self._wizard_entry)
+        self.main_frame.pack_configure(pady=(10, 4))
 
     def _calib_entry(self, parent, placeholder):
         entry = ctk.CTkEntry(parent, placeholder_text=t(placeholder), height=46,
@@ -1847,24 +1848,33 @@ class KioskApp(ctk.CTk):
 
     def _wizard_temperature(self, body, status):
         mode_seg = ctk.CTkSegmentedButton(body, values=[t("1-Point (Offset)"), t("2-Point (Gain + Offset)")],
-                                          height=36, font=ctk.CTkFont(size=14, weight="bold"))
+                                          height=32, font=ctk.CTkFont(size=14, weight="bold"))
         mode_seg.set(t("1-Point (Offset)"))
-        mode_seg.pack(fill="x", pady=(0, 4))
+        mode_seg.pack(fill="x", pady=(0, 2))
 
         hint_lbl = ctk.CTkLabel(body, text=t("Single reference: trims offset (gain = 1.0)"),
-                                font=ctk.CTkFont(size=13), text_color=TEXT_MUTED,
+                                font=ctk.CTkFont(size=12), text_color=TEXT_MUTED,
                                 justify="left", anchor="w")
-        hint_lbl.pack(fill="x", pady=(0, 4))
+        hint_lbl.pack(fill="x", pady=(0, 2))
 
         entry = self._calib_entry(body, "Reference temperature (°C)")
-        entry.pack(fill="x", pady=(0, 4))
+        entry.configure(height=40)
+        entry.pack(fill="x", pady=(0, 2))
         points = []
-        listed = ctk.CTkLabel(body, text="", font=ctk.CTkFont(size=13),
+        listed = ctk.CTkLabel(body, text="", font=ctk.CTkFont(size=12),
                               text_color=TEXT_MUTED, justify="left", anchor="w")
         listed.pack(fill="x")
-        fit = ctk.CTkButton(body, text=t("Fit & save"), height=46, corner_radius=12,
+        
+        btn_row = ctk.CTkFrame(body, fg_color="transparent")
+        btn_row.pack(fill="x", pady=(2, 0))
+
+        capture_btn = ctk.CTkButton(btn_row, text=t("Capture temperature"), height=42, corner_radius=12,
+                                    command=lambda: capture())
+        capture_btn.pack(side="left", fill="x", expand=True, padx=(0, 4))
+
+        fit = ctk.CTkButton(btn_row, text=t("Fit & save"), height=42, corner_radius=12,
                             state="disabled")
-        fit.pack(fill="x", pady=(2, 0))
+        fit.pack(side="left", fill="x", expand=True, padx=(4, 0))
 
         def refresh():
             listed.configure(text=self._points_text(
@@ -1944,9 +1954,6 @@ class KioskApp(ctk.CTk):
                 lambda p: self.sensor_manager.capture_temperature_raw_stable(progress_cb=p),
                 captured,
                 progress=on_temp_progress)
-
-        ctk.CTkButton(body, text=t("Capture temperature"), height=46, corner_radius=12,
-                      command=capture).pack(fill="x", pady=(0, 2))
 
         def save():
             is_1pt = ("1-Point" in str(mode_seg.get()))

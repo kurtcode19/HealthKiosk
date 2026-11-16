@@ -9,8 +9,8 @@ import customtkinter as ctk
 
 from config import Config
 
-DESIGN_HEIGHT = 180                    # 480-tall design grid, scaled like the UI
-KEYBOARD_HEIGHT = round(DESIGN_HEIGHT * Config.SCREEN_HEIGHT / 480)
+DESIGN_HEIGHT = 190                    # 480-tall design grid, scaled like the UI
+KEYBOARD_HEIGHT = min(210, max(180, round(DESIGN_HEIGHT * Config.SCREEN_HEIGHT / 480)))
 
 FACE = "#ffffff"
 SPECIAL = "#e5e5ea"
@@ -41,7 +41,7 @@ class VirtualKeyboard(ctk.CTkFrame):
 
     def __init__(self, master, on_activity=None, on_done=None, on_select=None):
         super().__init__(master, fg_color="#f2f2f7", corner_radius=0,
-                         height=DESIGN_HEIGHT)
+                         height=KEYBOARD_HEIGHT)
         # Children must not decide the docked height; the app reserves exactly
         # KEYBOARD_HEIGHT above the bottom edge for forms.
         self.pack_propagate(False)
@@ -133,7 +133,8 @@ class VirtualKeyboard(ctk.CTkFrame):
             row.pack(fill="both", expand=True, pady=1)
             row.rowconfigure(0, weight=1)
             for column, token in enumerate(spec):
-                row.columnconfigure(column, weight=WIDE.get(token, 1))
+                weight = 1 if self._mode != "text" else WIDE.get(token, 1)
+                row.columnconfigure(column, weight=weight)
                 self._key(row, token).grid(row=0, column=column,
                                            sticky="nsew", padx=1)
 
