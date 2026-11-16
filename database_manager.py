@@ -187,7 +187,7 @@ class DatabaseManager:
     def authenticate_user(self, username, password):
         """Return user dict on success, None otherwise. Updates last_login."""
         conn = self._connect()
-        user = conn.execute('SELECT * FROM users WHERE username = ?', (username,)).fetchone()
+        user = conn.execute('SELECT * FROM users WHERE username = ? COLLATE NOCASE', (username.strip(),)).fetchone()
         if user:
             pw_hash = user['password_hash']
             if isinstance(pw_hash, str):
@@ -205,9 +205,11 @@ class DatabaseManager:
 
     def import_user(self, username, password_hash, full_name, birthdate, gender, role='citizen', synced=1):
         """Import or update an existing cloud user with pre-hashed bcrypt credentials."""
+        if isinstance(password_hash, (bytes, memoryview)):
+            password_hash = bytes(password_hash).decode('utf-8')
         conn = self._connect()
         try:
-            row = conn.execute('SELECT id FROM users WHERE username = ?', (username,)).fetchone()
+            row = conn.execute('SELECT id FROM users WHERE username = ? COLLATE NOCASE', (username.strip(),)).fetchone()
             if row:
                 conn.execute(
                     'UPDATE users SET password_hash = ?, full_name = ?, birthdate = ?, '
@@ -217,7 +219,7 @@ class DatabaseManager:
                 conn.execute(
                     'INSERT INTO users (username, password_hash, full_name, birthdate, gender, role, synced) '
                     'VALUES (?, ?, ?, ?, ?, ?, ?)',
-                    (username, password_hash, full_name, birthdate, gender, role, synced))
+                    (username.strip(), password_hash, full_name, birthdate, gender, role, synced))
             conn.commit()
             return True
         except Exception:
@@ -228,8 +230,8 @@ class DatabaseManager:
     def username_taken(self, username):
         """True when the username already exists (checked on step 1)."""
         conn = self._connect()
-        row = conn.execute('SELECT 1 FROM users WHERE username = ?',
-                           (username,)).fetchone()
+        row = conn.execute('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE',
+                           (username.strip(),)).fetchone()
         conn.close()
         return row is not None
 

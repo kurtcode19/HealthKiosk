@@ -15,6 +15,8 @@ sshpass -p "${PI_PASS}" rsync -avz \
   --exclude '*.db' \
   --exclude '.env' \
   --exclude '.git/' \
+  --exclude '*.mov' \
+  --exclude '*.mp4' \
   -e "ssh -o StrictHostKeyChecking=no -o ConnectTimeout=8" \
   /home/zevebcodeur/HealthKiosk/ "${PI_USER}@${PI_IP}:${PI_DIR}/"
 

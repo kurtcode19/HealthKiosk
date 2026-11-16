@@ -254,10 +254,17 @@ class KioskApp(ctk.CTk):
 
         def _worker():
             try:
+                # 1. Pull newly registered web citizens down to kiosk SQLite
+                if hasattr(self.api_client, "pull_users"):
+                    self.api_client.pull_users(self.db_manager)
+                # 2. Push any local kiosk-registered citizens to the cloud
+                if hasattr(self.api_client, "sync_users"):
+                    self.api_client.sync_users(self.db_manager)
+                # 3. Sync pending health and guest logs
                 self.api_client.sync_pending_data(self.db_manager)
                 self.api_client.sync_guest_data(self.db_manager)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[CloudSync] Sync error: {e}")
             finally:
                 self._sync_running = False
 
@@ -651,6 +658,9 @@ class KioskApp(ctk.CTk):
             error_label.configure(text="")
             un = username_entry.get().strip()
             pw = password_entry.get()
+            if not un or not pw:
+                error_label.configure(text=t("Please enter username and password"))
+                return
             user = self.db_manager.authenticate_user(un, pw)
             if not user:
                 # Online fallback: check if user registered on web portal
@@ -658,7 +668,12 @@ class KioskApp(ctk.CTk):
                     cloud_user = self.api_client.fetch_user(un)
                     if cloud_user and cloud_user.get('password_hash'):
                         import bcrypt
-                        if bcrypt.checkpw(pw.encode('utf-8'), cloud_user['password_hash'].encode('utf-8')):
+                        pw_hash = cloud_user['password_hash']
+                        if isinstance(pw_hash, str):
+                            pw_hash = pw_hash.encode('utf-8')
+                        elif isinstance(pw_hash, memoryview):
+                            pw_hash = pw_hash.tobytes()
+                        if bcrypt.checkpw(pw.encode('utf-8'), pw_hash):
                             self.db_manager.import_user(
                                 username=cloud_user['username'],
                                 password_hash=cloud_user['password_hash'],
@@ -668,9 +683,9 @@ class KioskApp(ctk.CTk):
                                 role=cloud_user.get('role', 'citizen'),
                                 synced=1
                             )
-                            user = self.db_manager.authenticate_user(un, pw)
-                except Exception:
-                    pass
+                            user = self.db_manager.authenticate_user(cloud_user['username'], pw)
+                except Exception as e:
+                    print(f"[Login] Cloud fallback error: {e}")
 
             if user:
                 self.current_user = user

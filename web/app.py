@@ -396,6 +396,31 @@ def kiosk_provision_user():
     db.close()
     return jsonify({'ok': True, 'existed': False, 'id': log_id}), 201
 
+@app.route('/api/kiosk/users', methods=['GET'])
+def kiosk_get_users():
+    """List or search users for kiosk sync (matches Render production API)."""
+    if request.headers.get('X-API-Key') != KIOSK_API_KEY:
+        return jsonify(error='bad api key'), 401
+    username = request.args.get('username')
+    db = SessionLocal()
+    query = db.query(User).filter(User.role == 'citizen')
+    if username:
+        query = query.filter(User.username.ilike(username.strip()))
+    users = query.all()
+    user_list = [{
+        'id': u.id,
+        'username': u.username,
+        'password_hash': u.password_hash,
+        'full_name': u.full_name,
+        'birthdate': u.birthdate,
+        'gender': u.gender,
+        'role': u.role,
+        'updated_at': u.created_at.isoformat() if u.created_at else None
+    } for u in users]
+    db.close()
+    return jsonify({'server_time': datetime.utcnow().isoformat(), 'users': user_list})
+
+
 @app.route('/api/kiosk/user/<username>', methods=['GET'])
 def kiosk_get_user(username):
     """Kiosk queries citizen credentials and profile so web-registered accounts can log in."""

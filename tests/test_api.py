@@ -142,13 +142,27 @@ assert 'Withheld' in alerts or 'Guest' in alerts
 print_rep = c.get('/api/bhw/reports?type=summary&format=print', headers=bhw)
 assert print_rep.status_code == 200 and '<table' in print_rep.get_data(as_text=True)
 
-# kiosk queries citizen user created on web
+# kiosk queries citizen user created on web (both singular and plural endpoints)
 r = c.get('/api/kiosk/user/carl', headers={'X-API-Key': 'test-api-key'})
 assert r.status_code == 200
 u = r.get_json()['user']
 assert u['username'] == 'carl' and 'password_hash' in u
 assert c.get('/api/kiosk/user/carl', headers={'X-API-Key': 'wrong'}).status_code == 401
 assert c.get('/api/kiosk/user/nonexistent', headers={'X-API-Key': 'test-api-key'}).status_code == 404
+
+# kiosk queries users list (matches Render API)
+r_users = c.get('/api/kiosk/users', headers={'X-API-Key': 'test-api-key'})
+assert r_users.status_code == 200
+data_users = r_users.get_json()
+assert 'users' in data_users and len(data_users['users']) >= 1
+assert 'server_time' in data_users
+
+# kiosk queries user by username query param
+r_filtered = c.get('/api/kiosk/users?username=carl', headers={'X-API-Key': 'test-api-key'})
+assert r_filtered.status_code == 200
+filtered_users = r_filtered.get_json()['users']
+assert len(filtered_users) == 1
+assert filtered_users[0]['username'] == 'carl'
 
 os.remove(TEST_DB)
 print('test_api OK')

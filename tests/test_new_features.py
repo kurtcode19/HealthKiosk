@@ -29,15 +29,43 @@ pw_hash = bcrypt.hashpw(b'CloudPass123!', bcrypt.gensalt()).decode('utf-8')
 ok = db.import_user('cloudcitizen', pw_hash, 'Cloud Citizen', '1995-04-12', 'female', 'citizen', synced=1)
 assert ok is True, "import_user failed"
 
-# Authenticate with plain password
+# Authenticate with plain password (including case-insensitive check)
 user = db.authenticate_user('cloudcitizen', 'CloudPass123!')
 assert user is not None, "Failed to authenticate imported cloud user"
 assert user['username'] == 'cloudcitizen'
 assert user['full_name'] == 'Cloud Citizen'
 assert user['synced'] == 1
 
+user_caps = db.authenticate_user('CloudCitizen', 'CloudPass123!')
+assert user_caps is not None, "Failed case-insensitive authentication"
+assert db.username_taken('CLOUDCITIZEN') is True
+
 # Wrong password refused
 assert db.authenticate_user('cloudcitizen', 'WrongPassword!') is None
+
+# Test APIClient fetch_user with users array and user object responses
+from unittest.mock import patch, MagicMock
+from api_client import APIClient
+
+client = APIClient(base_url='http://mock-cloud.test', api_key='mock-key')
+
+# Mock GET /api/kiosk/users?username=testuser returning plural users list
+mock_resp_plural = MagicMock()
+mock_resp_plural.status_code = 200
+mock_resp_plural.json.return_value = {
+    'server_time': '2026-11-16T00:00:00',
+    'users': [{'username': 'testuser', 'password_hash': pw_hash, 'full_name': 'Test User', 'birthdate': '1990-01-01', 'gender': 'male', 'role': 'citizen'}]
+}
+
+with patch('requests.get', return_value=mock_resp_plural):
+    fetched = client.fetch_user('testuser')
+    assert fetched is not None and fetched['username'] == 'testuser'
+    
+    # Test bulk pull_users
+    imported_count = client.pull_users(db)
+    assert imported_count == 1
+    assert db.username_taken('testuser') is True
+    assert db.authenticate_user('testuser', 'CloudPass123!') is not None
 
 # ----------------- 2. Temperature Stability -----------------
 from config import Config

@@ -60,6 +60,8 @@ platform.db
 # Temporary, debug & generated output
 tmp/
 *.tmp
+*.mov
+*.mp4
 debug/*.jpg
 !debug/ocr_annotated.jpg
 graphify-out/

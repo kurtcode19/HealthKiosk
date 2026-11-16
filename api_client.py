@@ -37,6 +37,20 @@ class APIClient:
     def fetch_user(self, username):
         """Fetch citizen user record from the cloud API via kiosk API key. Returns dict or None."""
         try:
+            # 1. Try production Render endpoint: GET /api/kiosk/users?username=...
+            resp = requests.get(f'{self.base_url}/api/kiosk/users',
+                                params={'username': username},
+                                headers=self._headers(), timeout=self.timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                users = data.get('users') or []
+                for u in users:
+                    if u.get('username', '').strip().lower() == username.strip().lower():
+                        return u
+                if users:
+                    return users[0]
+
+            # 2. Fallback to direct resource endpoint: GET /api/kiosk/user/...
             resp = requests.get(f'{self.base_url}/api/kiosk/user/{username}',
                                 headers=self._headers(), timeout=self.timeout)
             if resp.status_code == 200:
@@ -46,6 +60,33 @@ class APIClient:
         except requests.RequestException:
             pass
         return None
+
+    def pull_users(self, db_manager):
+        """Pull registered citizens from the cloud API so all accounts exist locally on the kiosk."""
+        try:
+            resp = requests.get(f'{self.base_url}/api/kiosk/users',
+                                headers=self._headers(), timeout=self.timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                users = data.get('users') or []
+                count = 0
+                for u in users:
+                    if u.get('username') and u.get('password_hash'):
+                        ok = db_manager.import_user(
+                            username=u['username'],
+                            password_hash=u['password_hash'],
+                            full_name=u.get('full_name', u['username']),
+                            birthdate=u.get('birthdate', '2000-01-01'),
+                            gender=u.get('gender', 'other'),
+                            role=u.get('role', 'citizen'),
+                            synced=1
+                        )
+                        if ok:
+                            count += 1
+                return count
+        except requests.RequestException:
+            pass
+        return 0
 
     def upload_health_data(self, data):
         """Push one health log from the kiosk. Returns True on success."""
