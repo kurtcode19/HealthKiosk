@@ -251,6 +251,8 @@ PULSE_WINDOW_SECONDS = 6.0       # rolling window handed to pulse_metrics
 PULSE_STABLE_READS = 3           # consecutive agreeing evaluations to capture
 PULSE_STABLE_BPM = 5             # pulse spread across those evaluations (ANSI/AAMI EC13)
 PULSE_STABLE_SPO2 = 2            # SpO2 spread across those evaluations
+PULSE_MIN_BPM = 40               # lower physiological sanity bound for resting kiosk check
+PULSE_MAX_BPM = 140              # upper sanity bound: reject >=145-150+ bpm spikes/harmonics
 HEIGHT_SOUND_SPEED_20C = 343.0   # m/s, the HC-SR04 datasheet reference
 
 _REG_INTR_ENABLE_1 = 0x02
@@ -374,11 +376,24 @@ def _detrend(values, window):
     return out
 
 
-def _peaks(signal, rate):
-    """Beat positions: local maxima with adaptive thresholding, at least 0.3 s apart."""
+def _smooth_ppg(values, window=7):
+    """Low-pass moving average filter to strip high-frequency tremor and dicrotic notches."""
+    n = len(values)
+    if n < window or window < 2:
+        return list(values)
+    half = window // 2
+    out = []
+    for i in range(n):
+        lo, hi = max(0, i - half), min(n, i + half + 1)
+        out.append(sum(values[lo:hi]) / (hi - lo))
+    return out
+
+
+def _peaks(signal, rate, min_gap_sec=0.30, prominence_ratio=0.40):
+    """Beat positions: local maxima with adaptive thresholding and taller-peak replacement."""
     if not signal or len(signal) < 3:
         return []
-    gap = int(rate * 0.3)
+    gap = int(rate * min_gap_sec)
     candidates = []
     for i in range(1, len(signal) - 1):
         if signal[i] >= signal[i - 1] and signal[i] > signal[i + 1] and signal[i] > 0:
@@ -388,12 +403,17 @@ def _peaks(signal, rate):
     cand_heights = sorted(h for _, h in candidates)
     # 75th percentile of candidate peaks avoids being thrown off by a single motion spike
     ref_height = cand_heights[int(len(cand_heights) * 0.75)]
-    threshold = max(ref_height * 0.3, max(signal) * 0.15)
+    threshold = max(ref_height * prominence_ratio, min(ref_height * 0.5, max(signal) * 0.15))
     found = []
     for idx, h in candidates:
-        if h >= threshold and (not found or idx - found[-1] >= gap):
-            found.append(idx)
-    return found
+        if h < threshold:
+            continue
+        if not found or idx - found[-1][0] >= gap:
+            found.append((idx, h))
+        elif h > found[-1][1]:
+            # Lock onto the true taller systolic crest if a small shoulder preceded it
+            found[-1] = (idx, h)
+    return [idx for idx, _ in found]
 
 
 def agreeing_median(values, spread, minimum=3):
@@ -622,7 +642,8 @@ def pulse_metrics(red, ir, rate=MAX30102_RATE_HZ):
         out['reason'] = 'weak signal'
         return out
 
-    beats = _peaks(ac_ir, rate)
+    smooth_ir = _smooth_ppg(ac_ir, window=max(3, int(rate * 0.08)))
+    beats = _peaks(smooth_ir, rate)
     if len(beats) < 4:
         out['reason'] = 'weak signal'
         return out
@@ -632,9 +653,46 @@ def pulse_metrics(red, ir, rate=MAX30102_RATE_HZ):
         out['reason'] = 'weak signal'
         return out
     bpm = 60.0 * rate / median
-    if not 30 <= bpm <= 250:
+
+    # Harmonic / dicrotic notch sanity check: if BPM is abnormally high (>= 125 bpm),
+    # check whether a smaller secondary dicrotic wave is being double-counted on each beat.
+    if bpm >= 125.0:
+        strict_beats = _peaks(smooth_ir, rate, min_gap_sec=0.30, prominence_ratio=0.68)
+        if len(strict_beats) >= 4:
+            s_ints = [b - a for a, b in zip(strict_beats, strict_beats[1:])]
+            s_med = sorted(s_ints)[len(s_ints) // 2]
+            if s_med:
+                s_bpm = 60.0 * rate / s_med
+                s_mad = sorted(abs(i - s_med) for i in s_ints)[len(s_ints) // 2]
+                if PULSE_MIN_BPM <= s_bpm <= 118.0 and s_mad <= s_med * 0.25:
+                    beats = strict_beats
+                    intervals = s_ints
+                    median = s_med
+                    bpm = s_bpm
+        # If still high, check if intervals alternate short-long (systolic->dicrotic->systolic)
+        if bpm >= 125.0 and len(intervals) >= 4:
+            alt_diffs = [abs(intervals[i] - intervals[i + 1]) for i in range(len(intervals) - 1)]
+            mean_alt = sum(alt_diffs) / len(alt_diffs)
+            if mean_alt >= median * 0.12:
+                paired = [intervals[i] + intervals[i + 1] for i in range(0, len(intervals) - 1, 2)]
+                if len(paired) >= 2:
+                    p_med = sorted(paired)[len(paired) // 2]
+                    if p_med:
+                        p_bpm = 60.0 * rate / p_med
+                        p_mad = sorted(abs(i - p_med) for i in paired)[len(paired) // 2]
+                        if PULSE_MIN_BPM <= p_bpm <= 118.0 and p_mad <= p_med * 0.20:
+                            intervals = paired
+                            median = p_med
+                            bpm = p_bpm
+
+    # Physiological sanity check: reject excessive readings (e.g. >= 145-150+ bpm) or < 40 bpm
+    if bpm > PULSE_MAX_BPM:
+        out['reason'] = 'high pulse'
+        return out
+    if bpm < PULSE_MIN_BPM:
         out['reason'] = 'motion'
         return out
+
     mad = sorted(abs(i - median) for i in intervals)[len(intervals) // 2]
     if mad > median * 0.25:  # irregular: motion, not a clean pulse
         out['reason'] = 'motion'
@@ -1686,6 +1744,16 @@ class SensorManager:
                 m = pulse_metrics([s[0] for s in buffer],
                                   [s[1] for s in buffer])
                 last = m
+                if m['reason'] is None and m['pulse'] is not None:
+                    if not (PULSE_MIN_BPM <= m['pulse'] <= PULSE_MAX_BPM):
+                        m['reason'] = 'high pulse' if m['pulse'] > PULSE_MAX_BPM else 'motion'
+                        m['pulse'] = None
+                        m['spo2'] = None
+                    elif stable:
+                        # Inter-chunk jump stabilization: smooth small jitter, reset on sudden >18 bpm jumps
+                        prev_p = stable[-1][0]
+                        if abs(m['pulse'] - prev_p) > 18:
+                            stable.clear()
                 if progress is not None:
                     progress((m['pulse'], m['spo2'], m['reason']))
                 if m['reason'] is None:
@@ -1700,11 +1768,11 @@ class SensorManager:
                         filt_p = filter_sensor_signal(pulses, max_spread=PULSE_STABLE_BPM)
                         filt_s = filter_sensor_signal(spo2s, max_spread=PULSE_STABLE_SPO2)
                         return round(filt_p), round(filt_s), None
-                elif m['reason'] == 'uncalibrated' and m['pulse'] is not None:
+                elif m['reason'] == 'uncalibrated' and m['pulse'] is not None and PULSE_MIN_BPM <= m['pulse'] <= PULSE_MAX_BPM:
                     # Clear pulse wave found, SpO2 curve slightly off: keep pulse candidate
                     all_valid.append((m['pulse'], m.get('spo2') or 98))
                 elif m['reason'] != 'settling':
-                    stable.clear()  # motion or no finger restarts stability check
+                    stable.clear()  # motion, high pulse, or no finger restarts stability check
         except Exception:
             return None, None, 'not connected'
         if allow_fallback and all_valid:

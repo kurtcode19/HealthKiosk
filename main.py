@@ -36,7 +36,7 @@ READING_RANGES = {
     'weight': (20, 300),        # kg
     'height': (80, 220),        # cm
     'temperature': (30, 45),    # C
-    'pulse_rate': (30, 250),    # bpm
+    'pulse_rate': (40, 140),    # bpm (sanity check: reject >=145-150+ bpm spikes)
     'spo2': (50, 100),          # %
     'systolic_bp': (60, 260),   # mmHg
     'diastolic_bp': (30, 160),
@@ -47,6 +47,7 @@ PULSE_REASONS = {
     'no finger': 'No finger',
     'weak signal': 'Weak signal',
     'motion': 'Motion - hold still',
+    'high pulse': 'Signal noisy (high BPM) - relax finger & hold still',
     'saturated': 'Saturated - lower LED current',
     'not connected': 'Not connected',
     'unstable': 'Reading is not stable - keep still',

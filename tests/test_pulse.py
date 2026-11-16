@@ -62,4 +62,22 @@ assert m['reason'] is None and m['ratio'] and m['perfusion'] > 0.1
 assert m['spo2'] == round(spo2_from_ratio(m['ratio']))
 assert pulse_metrics(red[:RATE * 2], ir[:RATE * 2])['ratio'] is None
 
+# Sanity check: 75 bpm wave with a pronounced secondary dicrotic bump (2nd harmonic)
+# must stabilize around 75 bpm instead of double-counting as 150 bpm.
+hz_75 = 75.0 / 60.0
+red_dic, ir_dic = [], []
+for i in range(N):
+    t = i / RATE
+    # Fundamental beat + strong 2nd harmonic dicrotic wave
+    beat = math.sin(2 * math.pi * hz_75 * t) + 0.55 * math.sin(4 * math.pi * hz_75 * t - 0.6)
+    ir_dic.append(int(100_000 + 3_000 * beat))
+    red_dic.append(int(90_000 + 1_500 * beat))
+p_dic, s_dic, r_dic = pulse_quality(red_dic, ir_dic)
+assert r_dic is None and 72 <= p_dic <= 78, f"Expected ~75 bpm, got {p_dic} ({r_dic})"
+
+# Sanity check: excessive pulse >= 150 bpm (e.g. 155 bpm tremor/noise) is rejected.
+red_hi, ir_hi = wave(155, ir_dc=100_000, ir_ac=3_000, red_dc=90_000, red_ac=1_500)
+p_hi, s_hi, r_hi = pulse_quality(red_hi, ir_hi)
+assert p_hi is None and r_hi == 'high pulse', f"Expected high pulse rejection, got {p_hi} ({r_hi})"
+
 print('test_pulse OK')
