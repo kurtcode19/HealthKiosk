@@ -15,6 +15,23 @@ Kiosk (Raspberry Pi, offline-first SQLite) --HTTP POST + X-API-Key--> Flask
 Citizens and BHWs --browser + JWT--> the same Flask app (API + static pages)
 ```
 
+---
+
+## Project Highlights
+
+| | |
+| :--- | :--- |
+| **Role** | Capstone Leader — System Planning, Programming, Hardware & Electronics |
+| **Category** | Defended Capstone · IoT & Healthcare Technology (CPSC & RHU Mahinog) |
+| **Core Stack** | Raspberry Pi 4/5, Python, Flask, SQLite, OpenCV / OCR, ESP32, HTML / CSS / JS |
+| **Engineering Focus** | 5-sensor GPIO/I²C hardware integration, consent-gated health records & offline-first sync |
+
+- **5 Automated Vital-Sign Measurements**: Integrates `HC-SR04` (height with 1kΩ/2kΩ GPIO voltage divider), `HX711` load cell (weight/BMI), `MLX90614` (IR temperature), `MAX30102` (pulse/SpO₂), and a dry-contact relay + USB webcam OpenCV OCR pipeline for blood pressure.
+- **Consent-First Dual-Role Web Portal**: Citizens track personal trends and grant/revoke consent; Barangay Health Workers (BHWs) view community aggregates, manage referrals to RHU Mahinog, and export reports.
+- **Offline-First Kiosk Architecture**: Local SQLite persistence on the Raspberry Pi syncs securely via API key to the Flask web server so clinic operations continue smoothly even with intermittent connectivity.
+
+---
+
 ## Project layout
 
 ```
