@@ -32,6 +32,18 @@ Citizens and BHWs --browser + JWT--> the same Flask app (API + static pages)
 
 ---
 
+## Interface & Hardware Showcase
+
+| Dual-Role Citizen & BHW Web Portal | Automated Vital-Sign Parameters |
+| :---: | :---: |
+| ![Web Portal](docs/screenshots/01-web-portal.jpg) | ![Kiosk Parameters](docs/screenshots/02-kiosk-parameters.jpg) |
+
+| Hardware Kiosk Prototype | Raspberry Pi 4/5 40-Pin GPIO Schematic |
+| :---: | :---: |
+| ![Kiosk Prototype](docs/screenshots/03-kiosk-prototype.jpg) | ![GPIO Schematic](docs/screenshots/04-gpio-schematic.jpg) |
+
+---
+
 ## Project layout
 
 ```
